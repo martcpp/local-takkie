@@ -10,6 +10,10 @@ use takkie_core::PeerId;
 use takkie_engine::Transmission;
 use thiserror::Error;
 
+mod servers;
+
+pub use servers::{LlamaServer, WhisperServer};
+
 /// Turns speech into text in the language it was spoken.
 pub trait Transcriber: Send {
     /// The words in `audio`, mono at 48 kHz. Empty when nothing was said.
@@ -37,6 +41,9 @@ pub enum SpeechError {
     /// Translation failed.
     #[error("translation failed: {0}")]
     Translate(String),
+    /// A model server couldn't start.
+    #[error("model server unavailable: {0}")]
+    Unavailable(String),
 }
 
 /// What one press said.
