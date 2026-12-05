@@ -241,7 +241,7 @@ pub struct EventLog {
 
 impl EventLog {
     pub fn push(&mut self, text: impl AsRef<str>) {
-        let time = jiff::Zoned::now().strftime("%H:%M:%S").to_string();
+        let time = jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string();
         self.push_at(&time, text);
     }
 
