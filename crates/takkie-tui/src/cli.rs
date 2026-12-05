@@ -59,6 +59,24 @@ pub struct Cli {
     /// Use this settings file instead of the usual one
     #[arg(long, value_name = "PATH", env = "TAKKIE_CONFIG")]
     pub config: Option<PathBuf>,
+
+    /// Show what others say as captions, translated on this computer.
+    /// Needs the model files (see --models)
+    #[arg(long, value_enum, value_name = "FROM:TO")]
+    pub translate: Option<Translate>,
+
+    /// Where the translation models are: whisper/ and llama/, each with its
+    /// server and model [default: models in the app's data folder]
+    #[arg(long, value_name = "DIR", env = "TAKKIE_MODELS")]
+    pub models: Option<PathBuf>,
+}
+
+/// Which language captions translate from and into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Translate {
+    /// Nigerian Pidgin into English.
+    #[value(name = "pcm:en")]
+    PidginToEnglish,
 }
 
 fn channel(text: &str) -> Result<ChannelId, String> {
@@ -129,6 +147,10 @@ mod tests {
             "debug",
             "--config",
             "kitchen.toml",
+            "--translate",
+            "pcm:en",
+            "--models",
+            "models",
         ])
         .unwrap();
         assert_eq!(cli.name.as_deref(), Some("Kitchen"));
@@ -138,6 +160,8 @@ mod tests {
         assert_eq!(cli.ptt_mode, Some(PttMode::Toggle));
         assert_eq!(cli.log_level.as_deref(), Some("debug"));
         assert_eq!(cli.config, Some(PathBuf::from("kitchen.toml")));
+        assert_eq!(cli.translate, Some(Translate::PidginToEnglish));
+        assert_eq!(cli.models, Some(PathBuf::from("models")));
         assert!(!cli.list_devices);
     }
 
@@ -146,6 +170,7 @@ mod tests {
         let cli = parse(&[]).unwrap();
         assert_eq!(cli.port, 0);
         assert!(cli.peers.is_empty());
+        assert_eq!(cli.translate, None);
         let file = Settings {
             name: Some("Bedroom".into()),
             channel: 7,
@@ -178,6 +203,8 @@ mod tests {
             &["--port", "70000"],
             &["--peer", "kitchen"],
             &["--ptt-mode", "shout"],
+            &["--translate", "en:pcm"],
+            &["--translate", "pidgin"],
             &["alice"],
         ] {
             assert!(parse(args).is_err(), "{args:?} was accepted");
@@ -204,6 +231,8 @@ mod tests {
             "--ptt-mode",
             "--log-level",
             "--config",
+            "--translate",
+            "--models",
         ] {
             assert!(help.contains(flag), "--help is missing {flag}");
         }

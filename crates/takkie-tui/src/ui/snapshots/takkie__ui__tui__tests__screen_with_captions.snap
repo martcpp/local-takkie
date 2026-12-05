@@ -1,0 +1,28 @@
+---
+source: crates/takkie-tui/src/ui/tui.rs
+expression: "screen(&app, &state)"
+---
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                  🎵  local-takkie   Kitchen   channel 2   port 5000   192.168.1.2                 │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+┌👥  Peers (2 on your channel, 3 in all)────────────────────┐┌🌍  Captions, Pidgin into English──────┐
+│● Bedroom              ch 2  now                          ││Bedroom · 3.4 s                       │
+│○ 0000000000000003     ch 2  now                          ││What are you doing there?             │
+│○ Office               ch 5  now                          ││Wetin you dey do for there?           │
+│                                                          ││Office · 5.1 s                        │
+│                                                          ││Carry the chairs to the back, the     │
+│                                                          ││meeting has started inside            │
+│                                                          ││Make una carry di chair go back, di   │
+└──────────────────────────────────────────────────────────┘│meeting don start for inside          │
+┌🎤  Push-to-Talk (HOLD SPACE to talk)──────────────────────┐│                                      │
+│                🟡  BUSY: Bedroom is talking               │└──────────────────────────────────────┘
+└──────────────────────────────────────────────────────────┘┌📋  Events Log─────────────────────────┐
+┌🔊  Levels─────────────────────────────────────────────────┐│[12:00:02] 🌍  Captions on: Pidgin into│
+│Mic      ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░││   English                            │
+│Speaker  ████████████████████████████████████████░░░░░░░░░││                                      │
+│Buffer  48 ms    Volume  100%    Beeps  off               ││                                      │
+│Noise   normal    Even  on    Clarity  normal             ││                                      │
+└──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                            HOLD SPACE to talk | ? keys | Q or ESC quit                           │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘

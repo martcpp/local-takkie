@@ -20,11 +20,14 @@ use takkie_core::ptt::{PttChange, PttController, PttInput, PttMode};
 use takkie_core::voice::MicAdvice;
 use takkie_core::{ChannelId, Passphrase, PeerId};
 use takkie_engine::{Direction as Device, Engine, EngineEvent, EngineSnapshot, PeerInfo};
+use takkie_speech::CaptionEvent;
 
+use crate::captions::Captions;
 use crate::settings::PttMode as PttChoice;
 use zeroize::Zeroizing;
 
 const MAX_EVENTS: usize = 100;
+const MAX_CAPTIONS: usize = 50;
 // Longer than the OS key-repeat delay, or a held key flickers off before
 // the first repeat arrives.
 const RELEASE_GUESS: Duration = Duration::from_millis(700);
@@ -257,6 +260,15 @@ impl EventLog {
     }
 }
 
+/// One caption as the screen shows it.
+#[derive(Debug)]
+struct Shown {
+    name: String,
+    said: String,
+    english: String,
+    took: Duration,
+}
+
 pub struct App {
     name: String,
     local_ip: String,
@@ -271,6 +283,7 @@ pub struct App {
     speaker: Option<String>,
     input: Option<SecretInput>,
     picked: Option<PeerId>,
+    captions: Option<VecDeque<Shown>>,
     // This session's passphrases, by channel. Never written anywhere.
     secrets: HashMap<ChannelId, Passphrase>,
 }
@@ -291,6 +304,7 @@ impl App {
             speaker: None,
             input: None,
             picked: None,
+            captions: None,
             secrets: HashMap::new(),
         }
     }
@@ -318,6 +332,32 @@ impl App {
     pub fn note(&mut self, text: impl AsRef<str>) {
         self.log.push(text);
     }
+
+    /// Makes room on screen for captions.
+    pub(crate) fn show_captions(&mut self) {
+        self.captions.get_or_insert_default();
+    }
+
+    fn caption(&mut self, event: CaptionEvent, snapshot: &EngineSnapshot) {
+        match event {
+            CaptionEvent::Caption(caption) => {
+                let shown = self.captions.get_or_insert_default();
+                if shown.len() == MAX_CAPTIONS {
+                    shown.pop_front();
+                }
+                shown.push_back(Shown {
+                    name: label(snapshot, caption.sender),
+                    said: caption.said,
+                    english: caption.english,
+                    took: caption.took,
+                });
+            }
+            CaptionEvent::Failed { sender, error } => self.log.push(format!(
+                "⚠️ No caption for {}: {error}",
+                label(snapshot, sender)
+            )),
+        }
+    }
 }
 
 /// Takes over the terminal until the user quits. The terminal is put back
@@ -327,6 +367,7 @@ pub fn run(
     engine: &Engine,
     events: &Receiver<EngineEvent>,
     panel: &Receiver<String>,
+    mut captions: Option<Captions>,
 ) -> io::Result<()> {
     let mut terminal = ratatui::try_init()?;
     let windows = cfg!(windows);
@@ -349,7 +390,15 @@ pub fn run(
     app.mode = ptt_mode(app.choice, releases);
     app.ptt = PttController::new(app.mode);
     app.note(format!("🎤 PTT: {}", mode_label(app.mode)));
-    let result = run_app(&mut terminal, &mut app, engine, events, panel, releases);
+    let result = run_app(
+        &mut terminal,
+        &mut app,
+        engine,
+        events,
+        panel,
+        captions.as_mut(),
+        releases,
+    );
     if releases == KeyReleases::Enhanced {
         let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
     }
@@ -363,6 +412,7 @@ fn run_app(
     engine: &Engine,
     events: &Receiver<EngineEvent>,
     panel: &Receiver<String>,
+    mut captions: Option<&mut Captions>,
     releases: KeyReleases,
 ) -> io::Result<()> {
     let tick_rate = Duration::from_millis(50);
@@ -374,6 +424,14 @@ fn run_app(
         }
         for line in panel.try_iter() {
             app.log.push(line);
+        }
+        if let Some(captions) = captions.as_deref_mut() {
+            for note in captions.notes() {
+                app.log.push(note);
+            }
+            for event in captions.take() {
+                app.caption(event, &snapshot);
+            }
         }
         terminal.draw(|f| ui(f, app, &snapshot))?;
 
@@ -597,7 +655,16 @@ fn ui(f: &mut Frame, app: &App, snapshot: &EngineSnapshot) {
     render_peers(f, left[0], snapshot, app.picked, Instant::now());
     render_ptt_status(f, left[1], app, snapshot);
     render_levels(f, left[2], snapshot);
-    render_events(f, columns[1], app);
+    if let Some(captions) = &app.captions {
+        let right = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Percentage(60), Constraint::Percentage(40)])
+            .split(columns[1]);
+        render_captions(f, right[0], captions);
+        render_events(f, right[1], app);
+    } else {
+        render_events(f, columns[1], app);
+    }
     render_footer(f, rows[2], app.mode);
     if app.help {
         render_help(f, f.area());
@@ -947,6 +1014,36 @@ fn wrapped(line: &str, width: usize) -> Vec<String> {
     rows
 }
 
+/// Rows at most `width` cells wide, broken between words where it can.
+fn word_wrapped(text: &str, width: usize) -> Vec<String> {
+    let fits = |row: &str| Span::raw(row).width() <= width;
+    let mut rows = Vec::new();
+    let mut row = String::new();
+    for word in text.split_whitespace() {
+        let joined = if row.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{row} {word}")
+        };
+        if fits(&joined) {
+            row = joined;
+            continue;
+        }
+        if !row.is_empty() {
+            rows.push(std::mem::take(&mut row));
+        }
+        for c in word.chars() {
+            row.push(c);
+            if !fits(&row) && row.chars().count() > 1 {
+                row.pop();
+                rows.push(std::mem::replace(&mut row, c.to_string()));
+            }
+        }
+    }
+    rows.push(row);
+    rows
+}
+
 fn render_events(f: &mut Frame, area: Rect, app: &App) {
     let width = area.width.saturating_sub(2) as usize;
     let height = area.height.saturating_sub(2) as usize;
@@ -970,6 +1067,42 @@ fn render_events(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(list, area);
 }
 
+fn render_captions(f: &mut Frame, area: Rect, captions: &VecDeque<Shown>) {
+    let width = area.width.saturating_sub(2) as usize;
+    let height = area.height.saturating_sub(2) as usize;
+    let mut rows: Vec<Line> = Vec::new();
+    for caption in captions.iter().rev() {
+        let mut chunk = vec![Line::from(Span::styled(
+            format!("{} · {:.1} s", caption.name, caption.took.as_secs_f32()),
+            Style::default().fg(Color::Cyan),
+        ))];
+        for (text, style) in [
+            (caption.english.as_str(), Style::default().fg(Color::White)),
+            (caption.said.as_str(), Style::default().fg(Color::Gray)),
+        ] {
+            chunk.extend(
+                word_wrapped(text, width)
+                    .into_iter()
+                    .map(|row| Line::from(Span::styled(row, style))),
+            );
+        }
+        chunk.append(&mut rows);
+        rows = chunk;
+        if rows.len() >= height {
+            break;
+        }
+    }
+    let skip = rows.len().saturating_sub(height);
+    let items: Vec<ListItem> = rows.into_iter().skip(skip).map(ListItem::new).collect();
+    let list = List::new(items).block(
+        Block::default()
+            .title("🌍 Captions, Pidgin into English")
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(Color::Cyan)),
+    );
+    f.render_widget(list, area);
+}
+
 fn render_footer(f: &mut Frame, area: Rect, mode: PttMode) {
     let footer_text = Paragraph::new(format!("{} | ? keys | Q or ESC quit", mode_label(mode)))
         .style(Style::default().fg(Color::Gray))
@@ -986,6 +1119,7 @@ mod tests {
     use takkie_core::dsp::Level;
     use takkie_core::voice::Strength;
     use takkie_engine::{EngineStats, PeerInfo};
+    use takkie_speech::{Caption, SpeechError};
 
     use super::*;
 
@@ -1093,6 +1227,17 @@ mod tests {
     }
 
     #[test]
+    fn captions_wrap_between_words() {
+        assert_eq!(
+            word_wrapped("Carry the chairs to the back", 10),
+            ["Carry the", "chairs to", "the back"]
+        );
+        assert_eq!(word_wrapped("abcdefghijkl", 5), ["abcde", "fghij", "kl"]);
+        assert_eq!(word_wrapped("go abcdefgh", 5), ["go", "abcde", "fgh"]);
+        assert_eq!(word_wrapped("", 5), [""]);
+    }
+
+    #[test]
     fn screen_with_nobody_around() {
         insta::assert_snapshot!(screen(&app(), &snapshot(Vec::new())));
     }
@@ -1127,6 +1272,77 @@ mod tests {
         let mut state = talking_peers();
         state.peers[0].muted = true;
         insta::assert_snapshot!(screen(&app, &state));
+    }
+
+    fn said(sender: u64, said: &str, english: &str, took_ms: u64) -> CaptionEvent {
+        CaptionEvent::Caption(Caption {
+            sender: PeerId::new(sender),
+            said: said.into(),
+            english: english.into(),
+            spoke_for: Duration::from_secs(3),
+            took: Duration::from_millis(took_ms),
+        })
+    }
+
+    #[test]
+    fn screen_with_captions() {
+        let mut app = app();
+        app.mode = PttMode::Hold;
+        app.show_captions();
+        app.log
+            .push_at("12:00:02", "🌍 Captions on: Pidgin into English");
+        let state = talking_peers();
+        app.caption(
+            said(
+                1,
+                "Wetin you dey do for there?",
+                "What are you doing there?",
+                3400,
+            ),
+            &state,
+        );
+        app.caption(
+            said(
+                2,
+                "Make una carry di chair go back, di meeting don start for inside",
+                "Carry the chairs to the back, the meeting has started inside",
+                5100,
+            ),
+            &state,
+        );
+        insta::assert_snapshot!(screen(&app, &state));
+    }
+
+    #[test]
+    fn only_the_newest_captions_are_kept() {
+        let mut app = app();
+        let state = talking_peers();
+        for n in 0..MAX_CAPTIONS + 5 {
+            app.caption(said(1, &format!("{n}"), &format!("{n}"), 1000), &state);
+        }
+        let kept = app.captions.as_ref().unwrap();
+        assert_eq!(kept.len(), MAX_CAPTIONS);
+        assert_eq!(kept.front().unwrap().said, "5");
+        assert_eq!(kept.back().unwrap().name, "Bedroom");
+    }
+
+    #[test]
+    fn a_failed_caption_says_why_in_the_log() {
+        let mut app = app();
+        let state = talking_peers();
+        app.caption(
+            CaptionEvent::Failed {
+                sender: PeerId::new(2),
+                error: SpeechError::Transcribe("timed out".into()),
+            },
+            &state,
+        );
+        let line = app.log.lines().last().unwrap();
+        assert!(
+            line.ends_with("⚠️ No caption for Office: speech to text failed: timed out"),
+            "{line}"
+        );
+        assert!(app.captions.as_ref().is_none_or(VecDeque::is_empty));
     }
 
     #[test]
