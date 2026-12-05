@@ -48,14 +48,12 @@ fn a_pidgin_clip_becomes_english_on_this_machine() {
         &file("TAKKIE_WHISPER_MODEL").unwrap(),
         "yo",
         4,
-        18_091,
     )
     .unwrap();
     let mut llama = LlamaServer::start(
         &file("TAKKIE_LLAMA_SERVER").unwrap(),
         &file("TAKKIE_LLAMA_MODEL").unwrap(),
         4,
-        18_092,
     )
     .unwrap();
     let ended = Instant::now();

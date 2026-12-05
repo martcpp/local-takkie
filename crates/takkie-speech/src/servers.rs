@@ -2,7 +2,8 @@
 //! the same machine: whisper.cpp's `whisper-server` and llama.cpp's
 //! `llama-server`. Nothing leaves the machine.
 
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::io;
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread;
@@ -43,11 +44,13 @@ struct LocalServer {
 }
 
 impl LocalServer {
-    fn start(program: &Path, args: &[String], port: u16) -> Result<Self, SpeechError> {
+    fn start(program: &Path, args: &[String]) -> Result<Self, SpeechError> {
         let unavailable =
             |why: String| SpeechError::Unavailable(format!("{}: {why}", program.display()));
+        let port = free_port().map_err(|error| unavailable(error.to_string()))?;
         let child = Command::new(program)
             .args(args)
+            .args(["--host", "127.0.0.1", "--port", &port.to_string()])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -91,6 +94,21 @@ impl LocalServer {
     }
 }
 
+// A fixed port may belong to another program, which would hear every press.
+fn free_port() -> io::Result<u16> {
+    Ok(TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?
+        .local_addr()?
+        .port())
+}
+
+/// Model text without control characters, so it can't drive the terminal.
+fn printable(text: &str) -> String {
+    text.split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 impl Drop for LocalServer {
     fn drop(&mut self) {
         if self.child.kill().is_ok() {
@@ -107,8 +125,8 @@ pub struct WhisperServer {
 }
 
 impl WhisperServer {
-    /// Starts `program` with `model` on `port`, listening for `language`, a
-    /// Whisper language code such as `"yo"`.
+    /// Starts `program` with `model`, listening for `language`, a Whisper
+    /// language code such as `"yo"`.
     ///
     /// # Errors
     /// [`SpeechError::Unavailable`] when the server won't start.
@@ -117,7 +135,6 @@ impl WhisperServer {
         model: &Path,
         language: &str,
         threads: usize,
-        port: u16,
     ) -> Result<Self, SpeechError> {
         let args = [
             "-m".into(),
@@ -126,14 +143,10 @@ impl WhisperServer {
             language.into(),
             "-t".into(),
             threads.to_string(),
-            "--host".into(),
-            "127.0.0.1".into(),
-            "--port".into(),
-            port.to_string(),
             "-nt".into(),
         ];
         Ok(Self {
-            server: LocalServer::start(program, &args, port)?,
+            server: LocalServer::start(program, &args)?,
             language: language.into(),
         })
     }
@@ -172,7 +185,7 @@ impl Transcriber for WhisperServer {
             .map_err(|error| failed(error.to_string()))?;
         answer["text"]
             .as_str()
-            .map(|text| text.trim().to_owned())
+            .map(printable)
             .ok_or_else(|| failed("no text in the answer".into()))
     }
 }
@@ -184,16 +197,11 @@ pub struct LlamaServer {
 }
 
 impl LlamaServer {
-    /// Starts `program` with `model` on `port`.
+    /// Starts `program` with `model`.
     ///
     /// # Errors
     /// [`SpeechError::Unavailable`] when the server won't start.
-    pub fn start(
-        program: &Path,
-        model: &Path,
-        threads: usize,
-        port: u16,
-    ) -> Result<Self, SpeechError> {
+    pub fn start(program: &Path, model: &Path, threads: usize) -> Result<Self, SpeechError> {
         let args = [
             "-m".into(),
             model.display().to_string(),
@@ -201,16 +209,12 @@ impl LlamaServer {
             threads.to_string(),
             "-c".into(),
             "2048".into(),
-            "--host".into(),
-            "127.0.0.1".into(),
-            "--port".into(),
-            port.to_string(),
             "--reasoning-budget".into(),
             "0".into(),
             "--no-webui".into(),
         ];
         Ok(Self {
-            server: LocalServer::start(program, &args, port)?,
+            server: LocalServer::start(program, &args)?,
         })
     }
 }
@@ -233,7 +237,7 @@ impl Translator for LlamaServer {
             .map_err(|error| failed(error.to_string()))?;
         answer["choices"][0]["message"]["content"]
             .as_str()
-            .map(|english| english.split_whitespace().collect::<Vec<_>>().join(" "))
+            .map(printable)
             .ok_or_else(|| failed("no translation in the answer".into()))
     }
 }
@@ -272,7 +276,7 @@ fn wav16(samples: &[f32]) -> Vec<u8> {
     let data_len = u32::try_from(samples.len() * 2).unwrap_or(u32::MAX);
     let mut wav = Vec::with_capacity(44 + samples.len() * 2);
     wav.extend_from_slice(b"RIFF");
-    wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+    wav.extend_from_slice(&data_len.saturating_add(36).to_le_bytes());
     wav.extend_from_slice(b"WAVEfmt ");
     wav.extend_from_slice(&16_u32.to_le_bytes());
     wav.extend_from_slice(&1_u16.to_le_bytes());
@@ -352,6 +356,31 @@ mod tests {
         assert!(body.contains("name=\"language\"\r\n\r\nyo\r\n"));
         assert!(body.contains("name=\"file\"; filename=\"press.wav\""));
         assert!(body.ends_with("WAVE\r\n--b--\r\n"));
+    }
+
+    #[test]
+    fn model_text_cannot_drive_the_terminal() {
+        assert_eq!(
+            printable("  What \u{1b}[2Jare\tyou\r\n doing?\u{7} "),
+            "What [2Jare you doing?"
+        );
+        assert_eq!(printable("\u{1b}"), "");
+    }
+
+    #[test]
+    fn each_server_gets_a_port_nobody_is_using() {
+        let port = free_port().unwrap();
+        assert_ne!(port, 0);
+        assert!(TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok());
+    }
+
+    #[test]
+    fn a_missing_server_program_is_unavailable() {
+        let missing = Path::new("no-such-dir/whisper-server");
+        assert!(matches!(
+            WhisperServer::start(missing, missing, "yo", 1),
+            Err(SpeechError::Unavailable(_))
+        ));
     }
 
     #[test]

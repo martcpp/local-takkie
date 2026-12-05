@@ -136,7 +136,7 @@ fn caption(
     translator: &mut dyn Translator,
 ) -> Option<CaptionEvent> {
     let failed = |error| {
-        tracing::warn!(sender = %press.sender, "no caption: {error}");
+        tracing::info!(sender = %press.sender, "no caption: {error}");
         Some(CaptionEvent::Failed {
             sender: press.sender,
             error,
