@@ -17,7 +17,7 @@ use takkie_core::{ChannelId, Passphrase, PeerId};
 use thiserror::Error;
 
 use crate::audio::devices::{DeviceList, Direction, list_devices};
-use crate::audio::mix::MixShared;
+use crate::audio::mix::{MixShared, Transmission};
 use crate::audio::session::{
     AudioEvent, AudioSession, CpalOpener, DeviceOpener, SessionError, Wiring,
 };
@@ -89,6 +89,11 @@ pub struct EngineConfig {
     /// Don't play a talker who is in the same room: the people here hear
     /// them already, and playing them too makes an echo.
     pub mute_nearby: bool,
+    /// Where each press someone else finishes goes, as 48 kHz audio, for
+    /// captions. Give it a bounded channel: a press that doesn't fit is
+    /// dropped and counted in [`EngineStats::dropped_presses`]. `None` keeps
+    /// nothing.
+    pub transmissions: Option<Sender<Transmission>>,
 }
 
 impl Default for EngineConfig {
@@ -108,6 +113,7 @@ impl Default for EngineConfig {
             clarity: Clarity::default(),
             even_voices: false,
             mute_nearby: true,
+            transmissions: None,
         }
     }
 }
@@ -223,6 +229,8 @@ pub struct EngineStats {
     pub speaker_underruns: u64,
     /// The most audio the speaker has asked for in one go, in ms.
     pub speaker_block_ms: u64,
+    /// Finished presses that didn't fit the transmissions queue.
+    pub dropped_presses: u64,
 }
 
 /// Everything a UI draws, read without locks.
@@ -385,6 +393,7 @@ impl Engine {
         let level = Arc::new(LevelMeter::default());
         let mix = MixShared {
             transmitting: Arc::clone(&transmitting),
+            transmissions: config.transmissions.clone(),
             ..MixShared::default()
         };
         mix.controls.set_half_duplex(config.half_duplex);
@@ -639,6 +648,7 @@ impl Engine {
                 mic_dropped: total(&shared.mic, |c| c.dropped.load(Relaxed)),
                 speaker_underruns: total(&shared.speaker, |c| c.underruns.load(Relaxed)),
                 speaker_block_ms: u64::from(mix.block_ms.load(Relaxed)),
+                dropped_presses: mix.dropped_presses.load(Relaxed),
             },
         }
     }
@@ -1432,5 +1442,30 @@ mod tests {
         let b = node(&network, "B", Vec::new());
         assert_ne!(a.engine.id(), b.engine.id());
         assert_ne!(a.engine.port(), b.engine.port());
+    }
+
+    #[test]
+    fn a_finished_press_reaches_whoever_asked_for_it() {
+        let network = MemoryNetwork::new();
+        let (sender, presses) = crossbeam_channel::bounded(4);
+        let b = started(
+            &network,
+            440.0,
+            EngineConfig {
+                display_name: "B".into(),
+                channel: ChannelId::try_from(3).unwrap(),
+                transmissions: Some(sender),
+                ..EngineConfig::default()
+            },
+        );
+        let a = node(&network, "A", vec![b.addr]);
+        a.engine.set_transmitting(true);
+        after(1_000);
+        a.engine.set_transmitting(false);
+        let press = presses.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(press.sender, a.engine.id());
+        let seconds = press.audio.len() as f32 / RATE as f32;
+        assert!((0.6..1.5).contains(&seconds), "{seconds} s");
+        assert_eq!(b.engine.snapshot().stats.dropped_presses, 0);
     }
 }
