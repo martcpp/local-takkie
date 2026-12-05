@@ -4779,6 +4779,7 @@ dependencies = [
  "serde",
  "takkie-core",
  "takkie-engine",
+ "takkie-speech",
  "toml 1.1.8+spec-1.1.0",
  "tracing",
  "tracing-appender",
