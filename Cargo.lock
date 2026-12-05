@@ -4732,6 +4732,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "takkie-speech"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "crossbeam-channel",
+ "takkie-core",
+ "takkie-engine",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "takkie-tui"
 version = "0.2.0-alpha.1"
 dependencies = [
