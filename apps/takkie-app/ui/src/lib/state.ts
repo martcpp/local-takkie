@@ -123,6 +123,11 @@ export function withEvent(state: AppState, event: EngineEvent, at: number): AppS
   return { ...state, snapshot, log }
 }
 
+/** How many others are on `channel`. */
+export function onChannel(peers: Peer[], channel: number): number {
+  return peers.filter((peer) => peer.channel === channel).length
+}
+
 /** The TX and RX lamps: we transmit; someone on our channel talks. */
 export function lamps(snapshot: Snapshot): { tx: boolean; rx: boolean } {
   return {

@@ -2,7 +2,7 @@
   import { getVersion } from '@tauri-apps/api/app'
   import { onMount } from 'svelte'
 
-  import ChannelPicker from './lib/ChannelPicker.svelte'
+  import ChannelKeys from './lib/ChannelKeys.svelte'
   import Display from './lib/Display.svelte'
   import EventLog from './lib/EventLog.svelte'
   import Header from './lib/Header.svelte'
@@ -45,7 +45,7 @@
     </section>
   {:else if app.snapshot}
     <Display snapshot={app.snapshot} onLock={() => passphrase?.open()} />
-    <ChannelPicker snapshot={app.snapshot} onLock={() => passphrase?.open()} />
+    <ChannelKeys snapshot={app.snapshot} />
     <PeerList snapshot={app.snapshot} />
     <Levels snapshot={app.snapshot} />
     <PassphraseDialog
@@ -84,6 +84,13 @@
     display: flex;
     flex-direction: column;
     gap: 1rem;
+  }
+
+  @media (min-width: 48rem) {
+    main {
+      --gutter: 1.875rem;
+      max-width: 60rem;
+    }
   }
 
   /* Stays at the bottom, in thumb reach, while the rest scrolls above it. */

@@ -17,6 +17,7 @@ import {
   micGate,
   micWarning,
   nextStrength,
+  onChannel,
   ordered,
   outputLabel,
   withAccess,
@@ -250,6 +251,15 @@ suite('the display', () => {
     expect(level(0)).toBe(0)
     expect(level(1)).toBe(METER_SEGMENTS)
     expect(level(0.1)).toBe(Math.round(METER_SEGMENTS * (2 / 3)))
+  })
+})
+
+suite('channel keys', () => {
+  test('each key counts the others on its channel', () => {
+    const peers = [peer('01', 'a', 1), peer('02', 'b', 7), peer('03', 'c', 7)]
+    expect(onChannel(peers, 1)).toBe(1)
+    expect(onChannel(peers, 7)).toBe(2)
+    expect(onChannel(peers, 3)).toBe(0)
   })
 })
 
