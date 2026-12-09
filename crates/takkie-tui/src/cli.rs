@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use clap::Parser;
 use takkie_core::ChannelId;
 
-use crate::settings::{PttMode, Settings};
+use crate::settings::{PttMode, Settings, Translate};
 
 /// Walkie-talkie for your local network. Hold SPACE to talk.
 ///
@@ -61,7 +61,7 @@ pub struct Cli {
     pub config: Option<PathBuf>,
 
     /// Show what others say as captions, translated on this computer.
-    /// Needs the model files (see --models)
+    /// Needs the model files (see --models); remembered between runs
     #[arg(long, value_enum, value_name = "FROM:TO")]
     pub translate: Option<Translate>,
 
@@ -69,14 +69,6 @@ pub struct Cli {
     /// server and model [default: models in the app's data folder]
     #[arg(long, value_name = "DIR", env = "TAKKIE_MODELS")]
     pub models: Option<PathBuf>,
-}
-
-/// Which language captions translate from and into.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
-pub enum Translate {
-    /// Nigerian Pidgin into English.
-    #[value(name = "pcm:en")]
-    PidginToEnglish,
 }
 
 fn channel(text: &str) -> Result<ChannelId, String> {
@@ -103,6 +95,9 @@ impl Cli {
         }
         if let Some(mode) = self.ptt_mode {
             settings.ptt_mode = mode;
+        }
+        if let Some(translate) = self.translate {
+            settings.translate = translate;
         }
         settings
     }
@@ -190,9 +185,24 @@ mod tests {
         };
         let applied = cli.apply(file);
         assert_eq!(applied.name.as_deref(), Some("Kitchen"));
+        assert_eq!(applied.translate, Translate::Off);
         assert_eq!(applied.channel, 2);
         assert_eq!(applied.input_device.as_deref(), Some("USB"));
         assert_eq!(applied.output_device.as_deref(), Some("Speakers"));
+    }
+
+    #[test]
+    fn translate_off_beats_a_saved_choice() {
+        let file = Settings {
+            translate: Translate::PidginToEnglish,
+            ..Settings::default()
+        };
+        let off = parse(&["--translate", "off"]).unwrap().apply(file.clone());
+        assert_eq!(off.translate, Translate::Off);
+        assert_eq!(
+            parse(&[]).unwrap().apply(file).translate,
+            Translate::PidginToEnglish
+        );
     }
 
     #[test]

@@ -23,6 +23,20 @@ pub enum PttMode {
     Toggle,
 }
 
+/// Captions, and which language they translate from and into.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
+pub enum Translate {
+    /// No captions.
+    #[default]
+    #[serde(rename = "off")]
+    #[value(name = "off")]
+    Off,
+    /// Nigerian Pidgin into English.
+    #[serde(rename = "pcm:en")]
+    #[value(name = "pcm:en")]
+    PidginToEnglish,
+}
+
 /// How hard a stage of the voice processing works, as the file spells it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -67,6 +81,7 @@ pub struct Settings {
     pub auto_level: bool,
     pub clarity: Amount,
     pub mute_nearby: bool,
+    pub translate: Translate,
 }
 
 impl Default for Settings {
@@ -83,6 +98,7 @@ impl Default for Settings {
             auto_level: true,
             clarity: Amount::Normal,
             mute_nearby: true,
+            translate: Translate::Off,
         }
     }
 }
@@ -169,6 +185,7 @@ mod tests {
             auto_level = false
             clarity = "off"
             mute_nearby = false
+            translate = "pcm:en"
         "#;
         assert_eq!(
             parse(text),
@@ -184,6 +201,7 @@ mod tests {
                 auto_level: false,
                 clarity: Amount::Off,
                 mute_nearby: false,
+                translate: Translate::PidginToEnglish,
             })
         );
     }
@@ -200,6 +218,7 @@ mod tests {
         assert_eq!(settings.clarity, Amount::Normal);
         assert!(settings.mute_nearby);
         assert_eq!(settings.ptt_mode, PttMode::Auto);
+        assert_eq!(settings.translate, Translate::Off);
     }
 
     #[test]
@@ -207,6 +226,7 @@ mod tests {
         assert!(parse("channel = 11").unwrap_err().starts_with("channel"));
         assert!(parse("channel = \"two\"").is_err());
         assert!(parse("ptt_mode = \"shout\"").is_err());
+        assert!(parse("translate = \"en:pcm\"").is_err());
         assert!(parse("name = ").is_err());
     }
 

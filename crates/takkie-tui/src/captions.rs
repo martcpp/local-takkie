@@ -85,17 +85,26 @@ fn servers(models: &Path) -> Result<(WhisperServer, LlamaServer), SpeechError> {
             .join(dir)
             .join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
     };
+    let whisper_server = program("whisper", "whisper-server");
+    let whisper_model = models.join("whisper").join("model.bin");
+    let llama_server = program("llama", "llama-server");
+    let llama_model = models.join("llama").join("model.gguf");
+    if let Some(missing) = [&whisper_server, &whisper_model, &llama_server, &llama_model]
+        .into_iter()
+        .find(|file| !file.is_file())
+    {
+        return Err(SpeechError::Unavailable(format!(
+            "{} is missing, docs/translation.md says how to set up the models",
+            missing.display()
+        )));
+    }
     let whisper = WhisperServer::start(
-        &program("whisper", "whisper-server"),
-        &models.join("whisper").join("model.bin"),
+        &whisper_server,
+        &whisper_model,
         PIDGIN_AS_WHISPER_HEARS_IT,
         THREADS,
     )?;
-    let llama = LlamaServer::start(
-        &program("llama", "llama-server"),
-        &models.join("llama").join("model.gguf"),
-        THREADS,
-    )?;
+    let llama = LlamaServer::start(&llama_server, &llama_model, THREADS)?;
     Ok((whisper, llama))
 }
 
@@ -117,5 +126,6 @@ mod tests {
         }
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert!(notes[0].starts_with("⚠️ Captions off:"), "{notes:?}");
+        assert!(notes[0].contains("docs/translation.md"), "{notes:?}");
     }
 }

@@ -64,6 +64,7 @@ fn main() -> ExitCode {
         .ok()
         .and_then(|secret| Passphrase::new(secret).ok());
 
+    let translating = current.translate != settings::Translate::Off;
     let (presses_in, presses) = crossbeam_channel::bounded(8);
     let (engine, events) = match Engine::start(EngineConfig {
         display_name: name.clone(),
@@ -79,7 +80,7 @@ fn main() -> ExitCode {
         auto_level: current.auto_level,
         clarity: current.clarity.into(),
         mute_nearby: current.mute_nearby,
-        transmissions: cli.translate.map(|_| presses_in),
+        transmissions: translating.then_some(presses_in),
         ..EngineConfig::default()
     }) {
         Ok(started) => started,
@@ -118,16 +119,16 @@ fn main() -> ExitCode {
         app.note("🎧 Half-duplex is off: wear headphones, or the others hear themselves back");
     }
     let captions = match (
-        cli.translate,
+        translating,
         cli.models.clone().or_else(captions::default_models),
     ) {
-        (None, _) => None,
-        (Some(_), None) => {
+        (false, _) => None,
+        (true, None) => {
             drop(presses);
             app.note("⚠️ Captions off: no models folder, give one with --models");
             None
         }
-        (Some(_), Some(models)) => {
+        (true, Some(models)) => {
             app.note(format!("🌍 Starting captions from {}", models.display()));
             app.show_captions();
             Some(captions::Captions::start(models, presses))
