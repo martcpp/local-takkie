@@ -98,6 +98,7 @@ const commands: Record<string, (args: Args) => unknown> = {
   set_auto_level: ({ on }) => change({ autoLevel: Boolean(on) }),
   set_clarity: ({ level }) => change({ clarity: level as Strength }),
   set_mute_nearby: ({ on }) => change({ muteNearby: Boolean(on) }),
+  add_peer: ({ address }) => String(address).trim(),
   set_peer_muted: ({ peer: id, muted }) =>
     change({ peers: now.peers.map((one) => (one.id === id ? { ...one, muted: Boolean(muted) } : one)) }),
 }

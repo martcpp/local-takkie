@@ -43,7 +43,6 @@ function render(state: Snapshot) {
       short: text(row.querySelector('.narrow')),
     })),
     mute: (index: number) => rows[index].querySelector<HTMLButtonElement>('.mute')!,
-    others: [...target.querySelectorAll('.others li')].map((row) => text(row)),
   }
 }
 
@@ -95,14 +94,12 @@ suite('people on this channel', () => {
     const view = render(snapshot())
     expect(view.title).toBe('On channel 02 0 people')
     expect(view.empty).toBe('Nobody else yet. Others on this network appear here by themselves.')
-    expect(view.others).toEqual([])
   })
 
-  test('an empty channel says so and lists the others', () => {
+  test('an empty channel says so', () => {
     const view = render(snapshot([peer('d4', 'kitchen-mac', 1), peer('e5', 'field-phone', 7)]))
     expect(view.rows).toEqual([])
     expect(view.empty).toBe('Nobody else is on channel 2 yet.')
-    expect(view.others).toEqual(['field-phone CH 07', 'kitchen-mac CH 01'])
   })
 
   test('without a network it says why nobody is here', () => {

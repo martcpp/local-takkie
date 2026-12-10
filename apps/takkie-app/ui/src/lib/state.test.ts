@@ -3,6 +3,7 @@ import { describe as suite, expect, test } from 'vitest'
 import type { Access, Peer, Snapshot } from './engine'
 import { peer, snapshot } from './fixtures'
 import {
+  ANSWER_WITHIN,
   MAX_LOG,
   METER_SEGMENTS,
   NO_MIC,
@@ -24,17 +25,19 @@ import {
   peerState,
   twoDigits,
   withAccess,
+  withCall,
   withEvent,
   withNote,
   withProblem,
   withSnapshot,
+  withoutCall,
 } from './state'
 
 const running = (peers: Peer[] = []) => withSnapshot(initial(), snapshot(peers))
 
 suite('snapshots and problems', () => {
   test('nothing is known at the start', () => {
-    expect(initial()).toEqual({ snapshot: null, problem: null, access: null, log: [] })
+    expect(initial()).toEqual({ snapshot: null, problem: null, access: null, log: [], calls: [] })
   })
 
   test('a snapshot replaces the last one and clears a problem', () => {
@@ -322,6 +325,37 @@ suite('peer order', () => {
     ]
     expect(ordered(peers, 2).map((p) => p.name)).toEqual(['bob', 'zed', '', 'Amy'])
     expect(peers[0].name).toBe('zed')
+  })
+})
+
+suite('calling an address by hand', () => {
+  const ADDR = '192.168.1.30:50211'
+
+  test('a call is logged once, however often it is added', () => {
+    const once = withCall(running(), ADDR, 10)
+    expect(once.calls).toEqual([{ addr: ADDR, at: 10, late: false }])
+    expect(once.log.map((line) => line.text)).toEqual([`Calling ${ADDR}`])
+    expect(withCall(once, ADDR, 20)).toBe(once)
+  })
+
+  test('goes late when nobody answers in time', () => {
+    const calling = withCall(running(), ADDR, 1_000)
+    const early = withSnapshot(calling, snapshot(), 1_000 + ANSWER_WITHIN - 1)
+    expect(early.calls).toBe(calling.calls)
+    const late = withSnapshot(calling, snapshot(), 1_000 + ANSWER_WITHIN)
+    expect(late.calls).toEqual([{ addr: ADDR, at: 1_000, late: true }])
+  })
+
+  test('ends when someone answers from the address', () => {
+    const calling = withCall(running(), ADDR, 1_000)
+    const answered = withSnapshot(calling, snapshot([peer('a1', 'mira', 4, { addr: ADDR })]), 2_000)
+    expect(answered.calls).toEqual([])
+  })
+
+  test('can be hidden, and a stopped engine drops every call', () => {
+    const calling = withCall(withCall(running(), ADDR, 1), '10.0.0.2:40000', 1)
+    expect(withoutCall(calling, ADDR).calls.map((call) => call.addr)).toEqual(['10.0.0.2:40000'])
+    expect(withProblem(calling, 'the port is taken').calls).toEqual([])
   })
 })
 

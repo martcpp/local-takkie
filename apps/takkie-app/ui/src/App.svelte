@@ -7,6 +7,7 @@
   import EventLog from './lib/EventLog.svelte'
   import Header from './lib/Header.svelte'
   import Levels from './lib/Levels.svelte'
+  import OtherChannels from './lib/OtherChannels.svelte'
   import PassphraseDialog from './lib/PassphraseDialog.svelte'
   import PeerList from './lib/PeerList.svelte'
   import PermissionGate from './lib/PermissionGate.svelte'
@@ -47,6 +48,7 @@
     <Display snapshot={app.snapshot} onLock={() => passphrase?.open()} />
     <ChannelKeys snapshot={app.snapshot} />
     <PeerList snapshot={app.snapshot} />
+    <OtherChannels snapshot={app.snapshot} calls={app.calls} />
     <Levels snapshot={app.snapshot} />
     <PassphraseDialog
       bind:this={passphrase}

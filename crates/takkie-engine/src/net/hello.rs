@@ -26,7 +26,8 @@ pub struct HelloThread {
 
 impl HelloThread {
     /// Sends Hello with `name` straight away and then every `every`, to
-    /// every peer in `known` on any channel and to `static_peers`.
+    /// every peer in `known` on any channel and to `static_peers`, which
+    /// can grow while it runs.
     ///
     /// # Errors
     /// The OS error if the thread can't start.
@@ -35,7 +36,7 @@ impl HelloThread {
         name: &str,
         every: Duration,
         known: Arc<ArcSwap<Vec<Peer>>>,
-        static_peers: Vec<SocketAddr>,
+        static_peers: Arc<ArcSwap<Vec<SocketAddr>>>,
     ) -> io::Result<Self> {
         let name = name.trim().to_string();
         let (stop, stopped) = bounded::<()>(0);
@@ -44,6 +45,7 @@ impl HelloThread {
             .spawn(move || {
                 let everyone = |kind, payload: &[u8]| {
                     let known = known.load();
+                    let static_peers = static_peers.load();
                     let mut done: Vec<SocketAddr> = Vec::with_capacity(known.len());
                     for to in known
                         .iter()
@@ -149,7 +151,7 @@ mod tests {
             "  Kitchen ",
             Duration::from_millis(30),
             known(&[(them.local_addr(), 3)]),
-            Vec::new(),
+            Arc::default(),
         )
         .unwrap();
         for _ in 0..3 {
@@ -166,8 +168,14 @@ mod tests {
     #[test]
     fn stopping_does_not_wait_for_the_next_hello() {
         let network = MemoryNetwork::new();
-        let hello =
-            HelloThread::spawn(sender(&network), "x", HELLO_EVERY, known(&[]), Vec::new()).unwrap();
+        let hello = HelloThread::spawn(
+            sender(&network),
+            "x",
+            HELLO_EVERY,
+            known(&[]),
+            Arc::default(),
+        )
+        .unwrap();
         let start = Instant::now();
         drop(hello);
         assert!(start.elapsed() < Duration::from_millis(500));
@@ -182,7 +190,7 @@ mod tests {
             "Kitchen",
             HELLO_EVERY,
             known(&[(away.local_addr(), 7)]),
-            Vec::new(),
+            Arc::default(),
         )
         .unwrap();
         assert_eq!(next(&away), Some((PacketKind::Hello, b"Kitchen".to_vec())));
@@ -207,7 +215,7 @@ mod tests {
             "Kitchen",
             HELLO_EVERY,
             known(&[(receiver.local_addr(), 3)]),
-            Vec::new(),
+            Arc::default(),
         )
         .unwrap();
 
@@ -234,7 +242,7 @@ mod tests {
             "Kitchen",
             HELLO_EVERY,
             known(&[(listed.local_addr(), 3)]),
-            statics,
+            Arc::new(ArcSwap::from_pointee(statics)),
         )
         .unwrap();
         assert_eq!(
@@ -248,6 +256,24 @@ mod tests {
         assert_eq!(quick(&listed), None);
         drop(hello);
         assert_eq!(next(&unlisted), Some((PacketKind::Bye, Vec::new())));
+    }
+
+    #[test]
+    fn a_static_peer_added_while_running_gets_hello() {
+        let network = MemoryNetwork::new();
+        let later = network.bind(0);
+        let statics: Arc<ArcSwap<Vec<SocketAddr>>> = Arc::default();
+        let _hello = HelloThread::spawn(
+            sender(&network),
+            "Kitchen",
+            Duration::from_millis(30),
+            known(&[]),
+            Arc::clone(&statics),
+        )
+        .unwrap();
+        assert_eq!(quick(&later), None);
+        statics.store(Arc::new(vec![later.local_addr()]));
+        assert_eq!(next(&later), Some((PacketKind::Hello, b"Kitchen".to_vec())));
     }
 
     struct Node {
@@ -299,6 +325,7 @@ mod tests {
             Arc::clone(&targets),
         ));
         let every = Duration::from_millis(100);
+        let static_peers = Arc::new(ArcSwap::from_pointee(static_peers));
         let hello = HelloThread::spawn(sender, name, every, known, static_peers).unwrap();
         Node {
             addr,

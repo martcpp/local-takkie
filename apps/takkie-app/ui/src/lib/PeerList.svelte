@@ -7,7 +7,6 @@
 
   const peers = $derived(ordered(snapshot.peers, snapshot.channel))
   const here = $derived(peers.filter((peer) => peer.channel === snapshot.channel))
-  const elsewhere = $derived(peers.filter((peer) => peer.channel !== snapshot.channel))
 </script>
 
 {#snippet speaker(muted: boolean)}
@@ -97,20 +96,6 @@
     </p>
   {/if}
 </section>
-
-{#if elsewhere.length > 0}
-  <section aria-labelledby="others-title">
-    <h2 id="others-title">Other channels</h2>
-    <ul class="others">
-      {#each elsewhere as peer (peer.id)}
-        <li>
-          <span class="name">{peer.name || peer.id}</span>
-          <span class="tag mono">CH {twoDigits(peer.channel)}</span>
-        </li>
-      {/each}
-    </ul>
-  </section>
-{/if}
 
 <style>
   h2 {
@@ -251,23 +236,5 @@
   .mute.on {
     border-color: var(--line);
     color: var(--text);
-  }
-
-  .others li {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0.5rem 0.375rem 0.5rem 0.75rem;
-    border-top: 1px solid var(--edge);
-  }
-
-  .tag {
-    flex: none;
-    padding: 0.125rem 0.5rem;
-    border: 1px solid var(--line);
-    border-radius: 0.375rem;
-    font-size: 0.875rem;
-    font-weight: 700;
   }
 </style>

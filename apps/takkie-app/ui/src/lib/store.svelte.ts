@@ -12,8 +12,10 @@ import {
   withAccess,
   withEvent,
   withNote,
+  withCall,
   withProblem,
   withSnapshot,
+  withoutCall,
   type AppState,
 } from './state'
 
@@ -37,6 +39,9 @@ export const app = {
   },
   get log() {
     return state.log
+  },
+  get calls() {
+    return state.calls
   },
 }
 
@@ -187,6 +192,20 @@ export async function setPassphrase(passphrase: string) {
     note(`Channel ${channel} is open again`)
   }
   await ask(engine.setChannel(channel, passphrase))
+}
+
+/** Calls a peer at `address`. Returns why it can't be called, or `null`. */
+export async function addPeer(address: string): Promise<string | null> {
+  try {
+    state = withCall(state, await engine.addPeer(address), Date.now())
+    return null
+  } catch (problem) {
+    return String(problem)
+  }
+}
+
+export const dismissCall = (addr: string) => {
+  state = withoutCall(state, addr)
 }
 
 export const setTransmitting = (on: boolean) => ask(engine.setTransmitting(on))

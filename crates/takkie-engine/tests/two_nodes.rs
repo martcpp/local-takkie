@@ -109,7 +109,7 @@ fn node(
         "node",
         Duration::from_millis(200),
         known,
-        static_peers,
+        Arc::new(ArcSwap::from_pointee(static_peers)),
     )?;
     Ok(Node {
         addr,

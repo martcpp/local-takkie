@@ -1,5 +1,6 @@
 //! The local-takkie desktop and Android app: a Tauri window around the engine.
 
+mod address;
 mod commands;
 mod headset;
 mod mobile;
@@ -339,6 +340,7 @@ pub fn run() -> tauri::Result<()> {
             commands::set_muted,
             commands::set_volume,
             commands::set_peer_muted,
+            commands::add_peer,
             commands::set_beeps,
             commands::set_noise_suppression,
             commands::set_auto_level,
