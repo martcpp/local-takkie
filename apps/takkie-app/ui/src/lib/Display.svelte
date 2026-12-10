@@ -1,13 +1,13 @@
 <script lang="ts">
   import type { Snapshot } from './engine'
-  import { METER_SEGMENTS, display } from './state'
+  import { METER_SEGMENTS, display, twoDigits } from './state'
 
   let { snapshot, onLock }: { snapshot: Snapshot; onLock: () => void } = $props()
 
   const TAGS = { standby: 'STANDBY', receiving: 'RX', transmitting: 'TX' }
   const segments = Array.from({ length: METER_SEGMENTS }, (_, index) => index)
   const shown = $derived(display(snapshot))
-  const number = $derived(String(snapshot.channel).padStart(2, '0'))
+  const number = $derived(twoDigits(snapshot.channel))
 </script>
 
 <section class="lcd" aria-label="Display">

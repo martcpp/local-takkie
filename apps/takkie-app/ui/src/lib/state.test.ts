@@ -7,6 +7,7 @@ import {
   METER_SEGMENTS,
   NO_MIC,
   NO_NETWORK,
+  PEER_LINES,
   asStrength,
   describe,
   display,
@@ -20,6 +21,8 @@ import {
   onChannel,
   ordered,
   outputLabel,
+  peerState,
+  twoDigits,
   withAccess,
   withEvent,
   withNote,
@@ -319,6 +322,41 @@ suite('peer order', () => {
     ]
     expect(ordered(peers, 2).map((p) => p.name)).toEqual(['bob', 'zed', '', 'Amy'])
     expect(peers[0].name).toBe('zed')
+  })
+})
+
+suite('a row in the people list', () => {
+  test('talking or idle', () => {
+    expect(peerState(peer('a', 'mira', 2, { talking: true }), true)).toBe('talking')
+    expect(peerState(peer('a', 'mira'), true)).toBe('idle')
+  })
+
+  test('a different passphrase outranks everything', () => {
+    const all = { mismatch: true, muted: true, nearby: true, talking: true }
+    expect(peerState(peer('a', 'mira', 2, all), true)).toBe('mismatch')
+  })
+
+  test('muted by you outranks the room and talking', () => {
+    const muted = { muted: true, nearby: true, talking: true }
+    expect(peerState(peer('a', 'mira', 2, muted), true)).toBe('muted')
+  })
+
+  test('in the room only while the room echo guard is on', () => {
+    const nearby = peer('a', 'mira', 2, { nearby: true, talking: true })
+    expect(peerState(nearby, true)).toBe('nearby')
+    expect(peerState(nearby, false)).toBe('talking')
+  })
+
+  test('only the passphrase line is shortened for a phone', () => {
+    expect(PEER_LINES.mismatch).toEqual({
+      line: 'Different passphrase. You can’t hear each other.',
+      short: 'Wrong passphrase',
+    })
+    expect(Object.values(PEER_LINES).filter((words) => words.short)).toHaveLength(1)
+  })
+
+  test('channels are written with two digits', () => {
+    expect([1, 4, 10].map(twoDigits)).toEqual(['01', '04', '10'])
   })
 })
 

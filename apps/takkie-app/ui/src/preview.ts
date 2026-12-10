@@ -66,6 +66,8 @@ const scenes: Record<string, Partial<Snapshot>> = {
   nomic: { inputDevice: null },
   loud: { micAdvice: 'clipping' },
   room: { peers: everyone.map((one) => (one.id === 'b2' ? { ...one, nearby: true } : one)) },
+  muted: { peers: everyone.map((one) => (one.id === 'b2' ? { ...one, muted: true } : one)) },
+  empty: { channel: 3, private: false },
 }
 
 const scene = new URLSearchParams(location.search).get('scene') ?? 'rx'
