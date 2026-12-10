@@ -9,6 +9,7 @@ use takkie_core::{ChannelId, Passphrase};
 use takkie_engine::{Engine, EngineConfig, EngineEvent, EngineStats, Strength};
 use tauri::{AppHandle, State};
 
+use crate::address::peer_address;
 use crate::mobile::{self, Access, Route};
 use crate::view::{DevicesView, Running, SnapshotView, peer_id};
 
@@ -255,6 +256,14 @@ pub fn set_volume(radio: State<'_, Radio>, volume: f32) -> Result<(), String> {
 pub fn set_peer_muted(radio: State<'_, Radio>, peer: &str, muted: bool) -> Result<(), String> {
     let peer = peer_id(peer).ok_or_else(|| format!("{peer:?} isn't a peer id"))?;
     radio.with(|engine| engine.set_peer_muted(peer, muted))
+}
+
+/// Calls a peer at the address typed in. Gives it back as the engine writes it.
+#[tauri::command]
+pub fn add_peer(radio: State<'_, Radio>, address: &str) -> Result<String, String> {
+    let addr = peer_address(address)?;
+    radio.with(|engine| engine.add_peer(addr))?;
+    Ok(addr.to_string())
 }
 
 #[tauri::command]

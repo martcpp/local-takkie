@@ -107,6 +107,8 @@ export const setClarity = (level: Strength) => invoke<void>('set_clarity', { lev
 export const setMuteNearby = (on: boolean) => invoke<void>('set_mute_nearby', { on })
 export const setPeerMuted = (peer: string, muted: boolean) =>
   invoke<void>('set_peer_muted', { peer, muted })
+/** Calls a peer at a typed address; resolves to the address as the engine writes it. */
+export const addPeer = (address: string) => invoke<string>('add_peer', { address })
 
 /** An empty or missing passphrase makes the channel open. */
 export const setChannel = (channel: number, passphrase?: string) =>

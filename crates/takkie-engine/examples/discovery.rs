@@ -72,6 +72,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
     let _browser = Browser::spawn(&discovery, news)?;
     let sender = Arc::new(PacketSender::new(transport, me, channel_now, targets));
+    let static_peers = Arc::new(ArcSwap::from_pointee(static_peers));
     let _hello = HelloThread::spawn(sender, &name, HELLO_EVERY, known, static_peers)?;
 
     let mut out = io::stdout().lock();

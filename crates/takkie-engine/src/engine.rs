@@ -300,6 +300,7 @@ struct Shared {
     sent: Arc<SendCounters>,
     received: Arc<RxCounters>,
     mismatched: Arc<ArcSwap<Vec<PeerId>>>,
+    static_peers: Arc<ArcSwap<Vec<SocketAddr>>>,
     mic: Arc<ArcSwapOption<Counters>>,
     speaker: Arc<ArcSwapOption<Counters>>,
 }
@@ -454,6 +455,7 @@ impl Engine {
             sent: sender.counters(),
             received: rx.counters(),
             mismatched: rx.mismatched(),
+            static_peers: Arc::new(ArcSwap::from_pointee(config.static_peers)),
             mic: Arc::default(),
             speaker: Arc::default(),
         };
@@ -506,7 +508,7 @@ impl Engine {
             &config.display_name,
             tuning.hello_every,
             Arc::clone(&shared.peers),
-            config.static_peers,
+            Arc::clone(&shared.static_peers),
         )
         .map_err(EngineError::Thread)?;
 
@@ -540,6 +542,24 @@ impl Engine {
     /// Push-to-talk. Takes effect on the next 20 ms frame.
     pub fn set_transmitting(&self, on: bool) {
         self.shared.transmitting.store(on, Relaxed);
+    }
+
+    /// Says Hello to `addr` from now on, for a peer discovery can't find.
+    /// Returns `false` if it was on the list already.
+    pub fn add_peer(&self, addr: SocketAddr) -> bool {
+        let mut added = false;
+        self.shared.static_peers.rcu(|peers| {
+            added = !peers.contains(&addr);
+            let mut peers = Vec::clone(peers);
+            if added {
+                peers.push(addr);
+            }
+            peers
+        });
+        if added {
+            tracing::info!(%addr, "calling a peer by address");
+        }
+        added
     }
 
     /// Moves to `channel`, private if `passphrase` is given and open if
@@ -1339,6 +1359,19 @@ mod tests {
         assert!(eventually(|| open(&a) && open(&b)), "still private");
         let heard = settle(&b.speaker, |heard| heard > 0.1);
         assert!(heard > 0.1, "open again: B heard {heard}");
+    }
+
+    #[test]
+    fn a_peer_added_while_running_finds_us_both_ways() {
+        let network = MemoryNetwork::new();
+        let a = node(&network, "A", Vec::new());
+        let b = node(&network, "B", Vec::new());
+        let joined = |id: PeerId| move |e: &EngineEvent| matches!(e, EngineEvent::PeerJoined(peer) if peer.id == id);
+
+        assert!(a.engine.add_peer(b.addr));
+        assert!(!a.engine.add_peer(b.addr), "added twice");
+        wait_for(&b.events, joined(a.engine.id()));
+        wait_for(&a.events, joined(b.engine.id()));
     }
 
     #[test]

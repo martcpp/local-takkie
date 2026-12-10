@@ -14,15 +14,29 @@ export type AppState = {
   access: Access | null
   /** Newest last. */
   log: LogLine[]
+  /** Addresses added by hand that nobody has answered from yet. */
+  calls: Call[]
 }
+
+/** An address added by hand: when, and whether it has waited too long for an answer. */
+export type Call = { addr: string; at: number; late: boolean }
+
+/** How long an added address has to answer before the screen says nobody did. */
+export const ANSWER_WITHIN = 10_000
 
 export const MAX_LOG = 100
 
-export const initial = (): AppState => ({ snapshot: null, problem: null, access: null, log: [] })
+export const initial = (): AppState => ({
+  snapshot: null,
+  problem: null,
+  access: null,
+  log: [],
+  calls: [],
+})
 
 /** Takes the newest snapshot, and logs it when the network comes or goes. */
 export function withSnapshot(state: AppState, snapshot: Snapshot, at = 0): AppState {
-  const next = { ...state, snapshot, problem: null }
+  const next = { ...state, snapshot, problem: null, calls: followCalls(state.calls, snapshot.peers, at) }
   const was = state.snapshot?.network ?? true
   if (was === snapshot.network) {
     return next
@@ -34,8 +48,31 @@ export function withSnapshot(state: AppState, snapshot: Snapshot, at = 0): AppSt
 export const OFFLINE = 'No Wi-Fi or local network'
 export const NO_NETWORK = `${OFFLINE}. Others can’t be found until it is back.`
 
+// A stopped engine forgets the addresses it was calling.
 export function withProblem(state: AppState, problem: string): AppState {
-  return { ...state, snapshot: null, problem }
+  return { ...state, snapshot: null, problem, calls: [] }
+}
+
+/** Starts waiting for an answer from `addr`, unless we are already. */
+export function withCall(state: AppState, addr: string, at: number): AppState {
+  if (state.calls.some((call) => call.addr === addr)) {
+    return state
+  }
+  return withNote({ ...state, calls: [...state.calls, { addr, at, late: false }] }, `Calling ${addr}`, at)
+}
+
+/** Stops showing the call to `addr`. The engine keeps calling it. */
+export function withoutCall(state: AppState, addr: string): AppState {
+  return { ...state, calls: state.calls.filter((call) => call.addr !== addr) }
+}
+
+/** Drops the calls someone answered from and marks the ones that waited too long. */
+export function followCalls(calls: Call[], peers: Peer[], now: number): Call[] {
+  const next = calls
+    .filter((call) => !peers.some((peer) => peer.addr === call.addr))
+    .map((call) => ({ ...call, late: now - call.at >= ANSWER_WITHIN }))
+  const same = next.length === calls.length && next.every((call, at) => call.late === calls[at].late)
+  return same ? calls : next
 }
 
 export function withAccess(state: AppState, access: Access): AppState {
