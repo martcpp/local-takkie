@@ -1,6 +1,8 @@
 // The one place screens read engine state from and change it through. It
 // follows the engine by itself, so no screen has to poll.
 
+import { SvelteMap } from 'svelte/reactivity'
+
 import * as engine from './engine'
 import {
   SHORT_PASSPHRASE,
@@ -18,7 +20,10 @@ import {
 let state = $state<AppState>(initial())
 
 // This session's passphrases, by channel. Kept in memory only.
-const secrets = new Map<number, string>()
+const secrets = new SvelteMap<number, string>()
+
+/** Whether a passphrase was set for `channel` in this session. */
+export const hasPassphrase = (channel: number) => secrets.has(channel)
 
 export const app = {
   get snapshot() {
