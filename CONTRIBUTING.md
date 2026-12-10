@@ -227,3 +227,36 @@ The release workflow then builds the archives and installers for every
 platform and publishes the GitHub Release, using that version's section of
 `CHANGELOG.md` as the release notes. Install git-cliff with
 `cargo install --locked git-cliff`.
+
+### The Android release key
+
+A released APK is signed with the project's release key. Android only
+installs an update over an app signed with the same key, so lose the key and
+nobody can update; keep it out of the repo and keep two backups. It is made
+once, with the JDK's `keytool`:
+
+```bash
+keytool -genkeypair -v -keystore takkie-release.jks -keyalg RSA -keysize 4096 \
+  -validity 10000 -alias takkie
+```
+
+The build finds it through `apps/takkie-app/src-tauri/gen/android/keystore.properties`,
+which git ignores (forward slashes in the path, even on Windows):
+
+```properties
+storeFile=C:/Users/you/keys/takkie-release.jks
+keyAlias=takkie
+password=the password you gave keytool
+```
+
+or through `TAKKIE_KEYSTORE`, `TAKKIE_KEY_ALIAS` and
+`TAKKIE_KEYSTORE_PASSWORD`, which is how CI will get them from GitHub
+secrets. Then, from `apps/takkie-app`:
+
+```bash
+cargo tauri android build --apk --target aarch64
+apksigner verify --print-certs src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
+```
+
+Without a key the release APK comes out unsigned, and Android won't
+install it.
