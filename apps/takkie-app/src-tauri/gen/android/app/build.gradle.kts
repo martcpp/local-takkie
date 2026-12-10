@@ -14,9 +14,31 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// The release key stays out of the repo: keystore.properties is git-ignored, CI uses the environment.
+val keystoreProperties = Properties().apply {
+    val propFile = rootProject.file("keystore.properties")
+    if (propFile.exists()) {
+        propFile.inputStream().use { load(it) }
+    }
+}
+
+fun signingValue(key: String, env: String): String? =
+    keystoreProperties.getProperty(key) ?: System.getenv(env)
+
 android {
     compileSdk = 37
     namespace = "com.martcpp.takkie"
+    signingConfigs {
+        val store = signingValue("storeFile", "TAKKIE_KEYSTORE")
+        if (store != null) {
+            create("release") {
+                storeFile = file(store)
+                storePassword = signingValue("password", "TAKKIE_KEYSTORE_PASSWORD")
+                keyAlias = signingValue("keyAlias", "TAKKIE_KEY_ALIAS")
+                keyPassword = signingValue("password", "TAKKIE_KEYSTORE_PASSWORD")
+            }
+        }
+    }
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "com.martcpp.takkie"
@@ -39,6 +61,7 @@ android {
             }
         }
         getByName("release") {
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             optimization {
                enable = true
             }
