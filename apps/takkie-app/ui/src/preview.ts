@@ -35,7 +35,9 @@ const base: Snapshot = {
   channel: 4,
   private: true,
   transmitting: false,
+  latched: false,
   muted: false,
+  halfDuplex: true,
   beeps: false,
   noiseSuppression: 'normal',
   autoLevel: true,
@@ -56,6 +58,8 @@ const base: Snapshot = {
 const scenes: Record<string, Partial<Snapshot>> = {
   rx: {},
   tx: { transmitting: true, peers: everyone.map((one) => ({ ...one, talking: false })) },
+  latched: { transmitting: true, latched: true, peers: everyone.map((one) => ({ ...one, talking: false })) },
+  duplex: { halfDuplex: false },
   standby: { channel: 2, private: false },
   alone: { channel: 2, private: false, peers: [] },
   offline: { network: false, address: null, peers: [] },

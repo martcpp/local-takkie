@@ -29,7 +29,11 @@ export type Snapshot = {
   channel: number
   private: boolean
   transmitting: boolean
+  /** Talking was started by the headset button and stays on until its next click. */
+  latched: boolean
   muted: boolean
+  /** The speaker goes quiet while we talk. */
+  halfDuplex: boolean
   beeps: boolean
   noiseSuppression: Strength
   /** Quiet and loud talkers are brought to the same level. */

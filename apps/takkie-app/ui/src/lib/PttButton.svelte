@@ -1,14 +1,15 @@
 <script lang="ts">
   import type { Snapshot } from './engine'
-  import { blocked, buzz, spaceTalks } from './ptt'
+  import { blocked, buzz, spaceTalks, talkKey } from './ptt'
   import { setTransmitting } from './store.svelte'
 
   let { snapshot }: { snapshot: Snapshot } = $props()
 
-  // What we asked for, so the button reacts before the next snapshot.
+  // What we asked for, so the key reacts before the next snapshot.
   let held = $state(false)
-  const reason = $derived(blocked(snapshot.inputDevice))
-  const live = $derived(held || snapshot.transmitting)
+  const reason = $derived(blocked(snapshot))
+  const key = $derived(talkKey(snapshot, held))
+  const live = $derived(key.state === 'held' || key.state === 'latched')
 
   function talk(on: boolean) {
     if (on && reason) {
@@ -71,9 +72,8 @@
 />
 
 <button
-  class="ptt"
-  class:live
-  disabled={reason !== null}
+  class="ptt {key.state}"
+  disabled={key.state === 'blocked'}
   aria-pressed={live}
   onpointerdown={press}
   onpointerup={() => talk(false)}
@@ -81,56 +81,108 @@
   onlostpointercapture={() => talk(false)}
   oncontextmenu={(event) => event.preventDefault()}
 >
-  <span class="label">{live ? 'Talking' : 'Hold to talk'}</span>
-  {#if reason}
-    <span class="hint">{reason}</span>
-  {:else if live}
-    <span class="hint">Release to stop</span>
-  {:else}
-    <span class="hint keyboard">or hold SPACE</span>
-  {/if}
+  <span class="plate">
+    <span class="label">{key.label}</span>
+    <span class="hint">
+      {key.hint}{#if key.state === 'resting'}<span class="keyboard">{' here, or hold Space'}</span>{/if}
+    </span>
+  </span>
 </button>
+
+{#if snapshot.halfDuplex}
+  <p class="note">
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="6.25" />
+      <path d="M8 7.25v3.5M8 5v.25" />
+    </svg>
+    Half-duplex is on: your speaker is muted while you talk, like a real walkie-talkie.
+  </p>
+{/if}
 
 <style>
   .ptt {
+    --face: var(--graphite-700);
+    --rib: var(--graphite-900);
+    --ink: var(--text);
+    --hint: var(--muted);
     width: 100%;
-    min-height: 7rem;
+    min-height: 9rem;
     display: grid;
-    place-content: center;
-    gap: 0.25rem;
-    border-radius: 1.25rem;
-    border: 2px solid var(--line);
-    background: var(--graphite-700);
+    place-items: center;
+    padding: 0.75rem;
+    border: 1px solid var(--edge);
+    border-radius: 0.75rem;
+    background: repeating-linear-gradient(
+      var(--face) 0 calc(0.875rem - 2px),
+      var(--rib) calc(0.875rem - 2px) 0.875rem
+    );
+    color: var(--ink);
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
   }
 
-  .ptt.live {
-    background: var(--signal);
+  .ptt.held,
+  .ptt.latched {
+    --face: var(--signal);
+    --rib: color-mix(in srgb, var(--signal) 72%, var(--graphite-900));
+    --ink: var(--graphite-900);
+    --hint: var(--graphite-900);
     border-color: var(--signal);
-    color: var(--graphite-900);
   }
 
+  /* The global disabled fade would make the reason hard to read. */
   .ptt:disabled {
-    border-color: var(--line);
-    background: var(--graphite-800);
+    --rib: var(--graphite-800);
+    --ink: var(--muted);
+    --hint: var(--text);
+    opacity: 1;
+    cursor: not-allowed;
+  }
+
+  .plate {
+    display: grid;
+    justify-items: center;
+    gap: 0.25rem;
+    padding: 0.75rem 2.5rem;
+    background: var(--face);
+    text-align: center;
   }
 
   .label {
-    font-size: 1.5rem;
-    font-weight: 700;
+    font-size: 2.25rem;
+    line-height: 1.1;
   }
 
   .hint {
-    font-size: 0.875rem;
-    opacity: 0.8;
+    font-size: 1rem;
+    color: var(--hint);
   }
 
-  /* A phone has no SPACE key to hold. */
+  .note {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.625rem 0 0;
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+
+  .note svg {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.3;
+    stroke-linecap: round;
+  }
+
+  /* A phone has no Space key to hold, and the note is for the desktop. */
   @media (hover: none) and (pointer: coarse) {
-    .keyboard {
+    .keyboard,
+    .note {
       display: none;
     }
   }
@@ -139,6 +191,10 @@
   @media (max-height: 30rem) {
     .ptt {
       min-height: 4rem;
+    }
+
+    .label {
+      font-size: 1.5rem;
     }
   }
 </style>

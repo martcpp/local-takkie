@@ -1623,6 +1623,7 @@ mod tests {
             private: false,
             transmitting: false,
             muted: false,
+            half_duplex: true,
             beeps: false,
             noise_suppression: Strength::Normal,
             auto_level: true,
