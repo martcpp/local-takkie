@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use clap::Parser;
 use takkie_core::ChannelId;
 
-use crate::settings::{PttMode, Settings};
+use crate::settings::{PttMode, Settings, Translate};
 
 /// Walkie-talkie for your local network. Hold SPACE to talk.
 ///
@@ -59,6 +59,16 @@ pub struct Cli {
     /// Use this settings file instead of the usual one
     #[arg(long, value_name = "PATH", env = "TAKKIE_CONFIG")]
     pub config: Option<PathBuf>,
+
+    /// Show what others say as captions, translated on this computer.
+    /// Needs the model files (see --models); remembered between runs
+    #[arg(long, value_enum, value_name = "FROM:TO")]
+    pub translate: Option<Translate>,
+
+    /// Where the translation models are: whisper/ and llama/, each with its
+    /// server and model [default: models in the app's data folder]
+    #[arg(long, value_name = "DIR", env = "TAKKIE_MODELS")]
+    pub models: Option<PathBuf>,
 }
 
 fn channel(text: &str) -> Result<ChannelId, String> {
@@ -85,6 +95,9 @@ impl Cli {
         }
         if let Some(mode) = self.ptt_mode {
             settings.ptt_mode = mode;
+        }
+        if let Some(translate) = self.translate {
+            settings.translate = translate;
         }
         settings
     }
@@ -129,6 +142,10 @@ mod tests {
             "debug",
             "--config",
             "kitchen.toml",
+            "--translate",
+            "pcm:en",
+            "--models",
+            "models",
         ])
         .unwrap();
         assert_eq!(cli.name.as_deref(), Some("Kitchen"));
@@ -138,6 +155,8 @@ mod tests {
         assert_eq!(cli.ptt_mode, Some(PttMode::Toggle));
         assert_eq!(cli.log_level.as_deref(), Some("debug"));
         assert_eq!(cli.config, Some(PathBuf::from("kitchen.toml")));
+        assert_eq!(cli.translate, Some(Translate::PidginToEnglish));
+        assert_eq!(cli.models, Some(PathBuf::from("models")));
         assert!(!cli.list_devices);
     }
 
@@ -146,6 +165,7 @@ mod tests {
         let cli = parse(&[]).unwrap();
         assert_eq!(cli.port, 0);
         assert!(cli.peers.is_empty());
+        assert_eq!(cli.translate, None);
         let file = Settings {
             name: Some("Bedroom".into()),
             channel: 7,
@@ -165,9 +185,24 @@ mod tests {
         };
         let applied = cli.apply(file);
         assert_eq!(applied.name.as_deref(), Some("Kitchen"));
+        assert_eq!(applied.translate, Translate::Off);
         assert_eq!(applied.channel, 2);
         assert_eq!(applied.input_device.as_deref(), Some("USB"));
         assert_eq!(applied.output_device.as_deref(), Some("Speakers"));
+    }
+
+    #[test]
+    fn translate_off_beats_a_saved_choice() {
+        let file = Settings {
+            translate: Translate::PidginToEnglish,
+            ..Settings::default()
+        };
+        let off = parse(&["--translate", "off"]).unwrap().apply(file.clone());
+        assert_eq!(off.translate, Translate::Off);
+        assert_eq!(
+            parse(&[]).unwrap().apply(file).translate,
+            Translate::PidginToEnglish
+        );
     }
 
     #[test]
@@ -178,6 +213,8 @@ mod tests {
             &["--port", "70000"],
             &["--peer", "kitchen"],
             &["--ptt-mode", "shout"],
+            &["--translate", "en:pcm"],
+            &["--translate", "pidgin"],
             &["alice"],
         ] {
             assert!(parse(args).is_err(), "{args:?} was accepted");
@@ -204,6 +241,8 @@ mod tests {
             "--ptt-mode",
             "--log-level",
             "--config",
+            "--translate",
+            "--models",
         ] {
             assert!(help.contains(flag), "--help is missing {flag}");
         }

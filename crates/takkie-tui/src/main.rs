@@ -11,6 +11,7 @@ use takkie_engine::{DeviceInfo, Engine, EngineConfig};
 
 use cli::Cli;
 
+mod captions;
 mod cli;
 mod logging;
 mod settings;
@@ -63,6 +64,8 @@ fn main() -> ExitCode {
         .ok()
         .and_then(|secret| Passphrase::new(secret).ok());
 
+    let translating = current.translate != settings::Translate::Off;
+    let (presses_in, presses) = crossbeam_channel::bounded(8);
     let (engine, events) = match Engine::start(EngineConfig {
         display_name: name.clone(),
         port: cli.port,
@@ -77,6 +80,7 @@ fn main() -> ExitCode {
         auto_level: current.auto_level,
         clarity: current.clarity.into(),
         mute_nearby: current.mute_nearby,
+        transmissions: translating.then_some(presses_in),
         ..EngineConfig::default()
     }) {
         Ok(started) => started,
@@ -114,7 +118,23 @@ fn main() -> ExitCode {
     if !current.half_duplex {
         app.note("🎧 Half-duplex is off: wear headphones, or the others hear themselves back");
     }
-    let result = ui::tui::run(app, &engine, &events, &panel);
+    let captions = match (
+        translating,
+        cli.models.clone().or_else(captions::default_models),
+    ) {
+        (false, _) => None,
+        (true, None) => {
+            drop(presses);
+            app.note("⚠️ Captions off: no models folder, give one with --models");
+            None
+        }
+        (true, Some(models)) => {
+            app.note(format!("🌍 Starting captions from {}", models.display()));
+            app.show_captions();
+            Some(captions::Captions::start(models, presses))
+        }
+    };
+    let result = ui::tui::run(app, &engine, &events, &panel, captions);
 
     if let (Some(_), Some(path)) = (&saved, &settings_path) {
         let last = engine.snapshot();
