@@ -4,6 +4,7 @@
 
   import ChannelPicker from './lib/ChannelPicker.svelte'
   import EventLog from './lib/EventLog.svelte'
+  import Header from './lib/Header.svelte'
   import Levels from './lib/Levels.svelte'
   import PassphraseDialog from './lib/PassphraseDialog.svelte'
   import PeerList from './lib/PeerList.svelte'
@@ -29,14 +30,16 @@
   }}
 />
 
+<Header
+  snapshot={app.snapshot}
+  onSettings={() => document.getElementById('levels-title')?.scrollIntoView({ behavior: 'smooth' })}
+/>
+
 <main>
-  <header class="top">
-    <h1>local-takkie</h1>
-    {#if app.snapshot}
-      {@const status = channelState(app.snapshot)}
-      <p class="status {status.kind}" role="status">{status.text}</p>
-    {/if}
-  </header>
+  {#if app.snapshot}
+    {@const status = channelState(app.snapshot)}
+    <p class="status {status.kind}" role="status">{status.text}</p>
+  {/if}
 
   {#if app.problem}
     <section class="problem" role="alert">
@@ -75,12 +78,11 @@
 <style>
   main {
     --gutter: 0.75rem;
+    flex: 1;
+    width: 100%;
     max-width: 34rem;
-    min-height: 100vh;
-    min-height: 100dvh;
     margin: 0 auto;
-    padding: calc(var(--gutter) + env(safe-area-inset-top))
-      max(var(--gutter), env(safe-area-inset-right)) 0
+    padding: var(--gutter) max(var(--gutter), env(safe-area-inset-right)) 0
       max(var(--gutter), env(safe-area-inset-left));
     display: flex;
     flex-direction: column;
@@ -93,31 +95,19 @@
     bottom: 0;
     margin: 0 calc(-1 * var(--gutter));
     padding: 0.5rem var(--gutter) max(var(--gutter), env(safe-area-inset-bottom));
-    background: var(--bg);
-    border-top: 1px solid var(--border);
-  }
-
-  .top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-
-  h1 {
-    margin: 0;
-    font-size: 1.25rem;
+    background: var(--graphite-900);
+    border-top: 1px solid var(--line);
   }
 
   .status {
+    align-self: flex-start;
     margin: 0;
     padding: 0.25rem 0.75rem;
     border-radius: 999px;
     font-size: 0.875rem;
     font-weight: 600;
-    color: var(--on-accent);
-    background: var(--talking);
+    color: var(--graphite-900);
+    background: var(--lcd);
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -125,21 +115,21 @@
   }
 
   .status.busy {
-    background: var(--warning);
+    background: var(--receive);
   }
 
   .status.transmitting {
-    background: var(--danger);
+    background: var(--signal);
   }
 
   .problem {
     padding: 0.75rem;
-    border: 1px solid var(--danger);
+    border: 1px solid var(--caution);
     border-radius: 0.75rem;
   }
 
   .problem h2 {
-    color: var(--danger);
+    color: var(--caution);
   }
 
   .problem p,
