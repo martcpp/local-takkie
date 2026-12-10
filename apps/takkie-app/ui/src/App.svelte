@@ -2,14 +2,16 @@
   import { getVersion } from '@tauri-apps/api/app'
   import { onMount } from 'svelte'
 
-  import ChannelPicker from './lib/ChannelPicker.svelte'
+  import ChannelKeys from './lib/ChannelKeys.svelte'
+  import Display from './lib/Display.svelte'
   import EventLog from './lib/EventLog.svelte'
+  import Header from './lib/Header.svelte'
   import Levels from './lib/Levels.svelte'
   import PassphraseDialog from './lib/PassphraseDialog.svelte'
   import PeerList from './lib/PeerList.svelte'
   import PermissionGate from './lib/PermissionGate.svelte'
   import PttButton from './lib/PttButton.svelte'
-  import { channelState, micGate } from './lib/state'
+  import { micGate } from './lib/state'
   import { app, connect, shown, turnOn } from './lib/store.svelte'
 
   const version = getVersion()
@@ -29,15 +31,12 @@
   }}
 />
 
-<main>
-  <header class="top">
-    <h1>local-takkie</h1>
-    {#if app.snapshot}
-      {@const status = channelState(app.snapshot)}
-      <p class="status {status.kind}" role="status">{status.text}</p>
-    {/if}
-  </header>
+<Header
+  snapshot={app.snapshot}
+  onSettings={() => document.getElementById('levels-title')?.scrollIntoView({ behavior: 'smooth' })}
+/>
 
+<main>
   {#if app.problem}
     <section class="problem" role="alert">
       <h2>The radio isn't running</h2>
@@ -45,7 +44,8 @@
       <button onclick={() => turnOn()}>Turn it on</button>
     </section>
   {:else if app.snapshot}
-    <ChannelPicker snapshot={app.snapshot} onLock={() => passphrase?.open()} />
+    <Display snapshot={app.snapshot} onLock={() => passphrase?.open()} />
+    <ChannelKeys snapshot={app.snapshot} />
     <PeerList snapshot={app.snapshot} />
     <Levels snapshot={app.snapshot} />
     <PassphraseDialog
@@ -75,16 +75,22 @@
 <style>
   main {
     --gutter: 0.75rem;
+    flex: 1;
+    width: 100%;
     max-width: 34rem;
-    min-height: 100vh;
-    min-height: 100dvh;
     margin: 0 auto;
-    padding: calc(var(--gutter) + env(safe-area-inset-top))
-      max(var(--gutter), env(safe-area-inset-right)) 0
+    padding: var(--gutter) max(var(--gutter), env(safe-area-inset-right)) 0
       max(var(--gutter), env(safe-area-inset-left));
     display: flex;
     flex-direction: column;
     gap: 1rem;
+  }
+
+  @media (min-width: 48rem) {
+    main {
+      --gutter: 1.875rem;
+      max-width: 60rem;
+    }
   }
 
   /* Stays at the bottom, in thumb reach, while the rest scrolls above it. */
@@ -93,53 +99,18 @@
     bottom: 0;
     margin: 0 calc(-1 * var(--gutter));
     padding: 0.5rem var(--gutter) max(var(--gutter), env(safe-area-inset-bottom));
-    background: var(--bg);
-    border-top: 1px solid var(--border);
-  }
-
-  .top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-
-  h1 {
-    margin: 0;
-    font-size: 1.25rem;
-  }
-
-  .status {
-    margin: 0;
-    padding: 0.25rem 0.75rem;
-    border-radius: 999px;
-    font-size: 0.875rem;
-    font-weight: 600;
-    color: var(--on-accent);
-    background: var(--talking);
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .status.busy {
-    background: var(--warning);
-  }
-
-  .status.transmitting {
-    background: var(--danger);
+    background: var(--graphite-900);
+    border-top: 1px solid var(--line);
   }
 
   .problem {
     padding: 0.75rem;
-    border: 1px solid var(--danger);
+    border: 1px solid var(--caution);
     border-radius: 0.75rem;
   }
 
   .problem h2 {
-    color: var(--danger);
+    color: var(--caution);
   }
 
   .problem p,

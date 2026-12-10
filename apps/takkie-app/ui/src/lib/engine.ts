@@ -15,11 +15,17 @@ export type Peer = {
   talking: boolean
   seenMs: number
   mismatch: boolean
+  /** Their voice reaches our microphone through the air. */
+  nearby: boolean
   muted: boolean
 }
 
 export type Snapshot = {
   id: string
+  /** Ours, as others see it. */
+  name: string
+  /** What others type to add us by hand; `null` without a network. */
+  address: string | null
   channel: number
   private: boolean
   transmitting: boolean
@@ -30,6 +36,8 @@ export type Snapshot = {
   autoLevel: boolean
   clarity: Strength
   micAdvice: MicAdvice
+  /** People in the same room aren't played. */
+  muteNearby: boolean
   volume: number
   mic: Level
   speaker: Level
@@ -92,6 +100,7 @@ export const setNoiseSuppression = (level: Strength) =>
   invoke<void>('set_noise_suppression', { level })
 export const setAutoLevel = (on: boolean) => invoke<void>('set_auto_level', { on })
 export const setClarity = (level: Strength) => invoke<void>('set_clarity', { level })
+export const setMuteNearby = (on: boolean) => invoke<void>('set_mute_nearby', { on })
 export const setPeerMuted = (peer: string, muted: boolean) =>
   invoke<void>('set_peer_muted', { peer, muted })
 

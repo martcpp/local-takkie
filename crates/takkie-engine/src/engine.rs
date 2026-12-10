@@ -17,7 +17,7 @@ use takkie_core::{ChannelId, Passphrase, PeerId};
 use thiserror::Error;
 
 use crate::audio::devices::{DeviceList, Direction, list_devices};
-use crate::audio::mix::MixShared;
+use crate::audio::mix::{MixShared, Transmission};
 use crate::audio::session::{
     AudioEvent, AudioSession, CpalOpener, DeviceOpener, SessionError, Wiring,
 };
@@ -86,6 +86,14 @@ pub struct EngineConfig {
     /// Bring everyone we hear to the same level. It leaves senders that
     /// already level their own voice alone.
     pub even_voices: bool,
+    /// Don't play a talker who is in the same room: the people here hear
+    /// them already, and playing them too makes an echo.
+    pub mute_nearby: bool,
+    /// Where each press someone else finishes goes, as 48 kHz audio, for
+    /// captions. Give it a bounded channel: a press that doesn't fit is
+    /// dropped and counted in [`EngineStats::dropped_presses`]. `None` keeps
+    /// nothing.
+    pub transmissions: Option<Sender<Transmission>>,
 }
 
 impl Default for EngineConfig {
@@ -103,7 +111,9 @@ impl Default for EngineConfig {
             noise_suppression: NoiseSuppression::default(),
             auto_level: true,
             clarity: Clarity::default(),
-            even_voices: true,
+            even_voices: false,
+            mute_nearby: true,
+            transmissions: None,
         }
     }
 }
@@ -157,6 +167,9 @@ pub struct PeerInfo {
     pub mismatch: bool,
     /// We chose not to hear them.
     pub muted: bool,
+    /// Their voice reaches our microphone through the air: they are in the
+    /// same room.
+    pub nearby: bool,
 }
 
 /// Something the UI should react to.
@@ -216,6 +229,8 @@ pub struct EngineStats {
     pub speaker_underruns: u64,
     /// The most audio the speaker has asked for in one go, in ms.
     pub speaker_block_ms: u64,
+    /// Finished presses that didn't fit the transmissions queue.
+    pub dropped_presses: u64,
 }
 
 /// Everything a UI draws, read without locks.
@@ -241,6 +256,8 @@ pub struct EngineSnapshot {
     pub clarity: Clarity,
     /// Something about the microphone the person should know.
     pub mic_advice: MicAdvice,
+    /// Talkers in the same room aren't played.
+    pub mute_nearby: bool,
     /// Playback volume.
     pub volume: f32,
     /// The latest mic level.
@@ -296,6 +313,7 @@ impl Shared {
             last_seen: peer.last_seen,
             mismatch: self.mismatched.load().contains(&peer.id),
             muted: self.mix.controls.is_peer_muted(peer.id),
+            nearby: self.mix.nearby.load().contains(&peer.id),
         }
     }
 
@@ -375,11 +393,13 @@ impl Engine {
         let level = Arc::new(LevelMeter::default());
         let mix = MixShared {
             transmitting: Arc::clone(&transmitting),
+            transmissions: config.transmissions.clone(),
             ..MixShared::default()
         };
         mix.controls.set_half_duplex(config.half_duplex);
         mix.controls.set_beeps(config.beeps);
         mix.controls.set_even_voices(config.even_voices);
+        mix.controls.set_mute_nearby(config.mute_nearby);
         let voice = VoiceControls::default();
         voice.set_noise_suppression(config.noise_suppression);
         voice.set_auto_level(config.auto_level);
@@ -562,6 +582,11 @@ impl Engine {
         self.shared.voice.set_clarity(clarity);
     }
 
+    /// Stops playing talkers who are in the same room, or plays everyone.
+    pub fn set_mute_nearby(&self, on: bool) {
+        self.shared.mix.controls.set_mute_nearby(on);
+    }
+
     /// Turns the start and end beeps on or off.
     pub fn set_beeps(&self, on: bool) {
         self.shared.mix.controls.set_beeps(on);
@@ -599,6 +624,7 @@ impl Engine {
             auto_level: shared.voice.auto_level(),
             clarity: shared.voice.clarity(),
             mic_advice: shared.voice.mic_advice(),
+            mute_nearby: shared.mix.controls.mute_nearby(),
             volume: shared.mix.controls.volume(),
             mic: shared.level.get(),
             speaker: shared.mix.level.get(),
@@ -622,6 +648,7 @@ impl Engine {
                 mic_dropped: total(&shared.mic, |c| c.dropped.load(Relaxed)),
                 speaker_underruns: total(&shared.speaker, |c| c.underruns.load(Relaxed)),
                 speaker_block_ms: u64::from(mix.block_ms.load(Relaxed)),
+                dropped_presses: mix.dropped_presses.load(Relaxed),
             },
         }
     }
@@ -1415,5 +1442,30 @@ mod tests {
         let b = node(&network, "B", Vec::new());
         assert_ne!(a.engine.id(), b.engine.id());
         assert_ne!(a.engine.port(), b.engine.port());
+    }
+
+    #[test]
+    fn a_finished_press_reaches_whoever_asked_for_it() {
+        let network = MemoryNetwork::new();
+        let (sender, presses) = crossbeam_channel::bounded(4);
+        let b = started(
+            &network,
+            440.0,
+            EngineConfig {
+                display_name: "B".into(),
+                channel: ChannelId::try_from(3).unwrap(),
+                transmissions: Some(sender),
+                ..EngineConfig::default()
+            },
+        );
+        let a = node(&network, "A", vec![b.addr]);
+        a.engine.set_transmitting(true);
+        after(1_000);
+        a.engine.set_transmitting(false);
+        let press = presses.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(press.sender, a.engine.id());
+        let seconds = press.audio.len() as f32 / RATE as f32;
+        assert!((0.6..1.5).contains(&seconds), "{seconds} s");
+        assert_eq!(b.engine.snapshot().stats.dropped_presses, 0);
     }
 }
