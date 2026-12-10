@@ -8,10 +8,17 @@ publish.workspace = true
 
 [dependencies]
 crossbeam-channel = { workspace = true }
+serde_json = "1"
 takkie-core = { workspace = true }
 takkie-engine = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
+# Plain HTTP to servers on this machine, so no TLS.
+ureq = { version = "3", default-features = false, features = ["json"] }
+
+[features]
+# Runs the tests against real model servers; see tests/servers.rs.
+real-models = []
 
 [lints]
 workspace = true
