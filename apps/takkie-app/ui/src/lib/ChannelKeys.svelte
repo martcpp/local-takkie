@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snapshot } from './engine'
   import { channelKey, forRadio, stepChannel } from './keys'
-  import { onChannel } from './state'
+  import { onChannel, twoDigits } from './state'
   import { hasPassphrase, switchChannel } from './store.svelte'
 
   let { snapshot }: { snapshot: Snapshot } = $props()
@@ -57,7 +57,7 @@
         onclick={() => switchChannel(channel)}
         onkeydown={arrow}
       >
-        <span class="number">{String(channel).padStart(2, '0')}</span>
+        <span class="number">{twoDigits(channel)}</span>
         <span class="marks" aria-hidden="true">
           {#if count > MOST_DASHES}
             {count}

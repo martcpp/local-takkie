@@ -252,6 +252,38 @@ export function outputLabel(snapshot: Snapshot): string | null {
 /** Passphrases shorter than this get a warning. */
 export const SHORT_PASSPHRASE = 12
 
+/** A channel as the radio writes it: 04, 10. */
+export const twoDigits = (channel: number) => String(channel).padStart(2, '0')
+
+export type PeerState = 'mismatch' | 'muted' | 'nearby' | 'talking' | 'idle'
+
+/** The one thing a row in the people list says about `peer`, most important first. */
+export function peerState(peer: Peer, muteNearby: boolean): PeerState {
+  if (peer.mismatch) {
+    return 'mismatch'
+  }
+  if (peer.muted) {
+    return 'muted'
+  }
+  // Only worth saying when the room echo guard is what keeps them quiet.
+  if (peer.nearby && muteNearby) {
+    return 'nearby'
+  }
+  return peer.talking ? 'talking' : 'idle'
+}
+
+/** The words for each row state, with a shorter form for a phone where it needs one. */
+export const PEER_LINES: Record<PeerState, { line: string; short?: string }> = {
+  mismatch: {
+    line: 'Different passphrase. You can’t hear each other.',
+    short: 'Wrong passphrase',
+  },
+  muted: { line: 'Muted' },
+  nearby: { line: 'In the room' },
+  talking: { line: 'Talking' },
+  idle: { line: 'Idle' },
+}
+
 /** Your channel first, then by name, nameless ones last. */
 export function ordered(peers: Peer[], channel: number): Peer[] {
   const rank = (peer: Peer) => [peer.channel === channel ? 0 : 1, peer.name ? 0 : 1] as const
