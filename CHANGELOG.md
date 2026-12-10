@@ -4,6 +4,145 @@ All notable changes to local-takkie. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0-alpha.1] - 2026-12-10
+
+### Added
+
+- Re-announce the channel over mDNS when it changes
+- Keys 1-0 switch channel
+- Derive a channel key from a passphrase with Argon2id
+- Seal and open packets with ChaCha20-Poly1305
+- Per-sender replay window
+- Show whether the channel is free, busy or ours
+- Encrypt and verify packets on private channels
+- Report peers whose passphrase doesn't match
+- Set a channel passphrase with a masked input
+- Mute one peer without muting everyone
+- Pick a peer and mute or unmute them
+- Scaffold the Tauri desktop app
+- Optional beeps at the start and end of a transmission
+- Turn the beeps on or off with B
+- Tauri commands for the engine
+- Engine events and live state in the frontend
+- Main screen with channels, peers and sound controls
+- Report the running microphone and speaker in the snapshot
+- Push-to-talk button and per-peer mute on the main screen
+- Android target for the Tauri app
+- Microphone and network permissions, and a phone display name
+- Ask for the microphone and notification permissions on Android
+- Permission screen before the radio starts
+- Hold the Wi-Fi multicast lock while the radio runs
+- Microphone foreground service on Android
+- Mobile layout with the talk button at the bottom
+- Vibrate on talk start and stop, and a keep-screen-on switch
+- Keep the radio through back, background and return on Android
+- Show when there is no Wi-Fi or local network
+- Show where sound comes out
+- Log the engine's audio totals when they change
+- Cpal 0.18 with real-time threads and low-latency audio on Android
+- The headset button is push-to-talk
+- The headset button talks only while held
+- Click the headset button to talk, and stop by itself after 30 s of silence
+- Voice lab to hear what the far end hears
+- Voice chain with a low cut before the encoder
+- Noise suppression with RNNoise in the voice chain
+- Automatic microphone level
+- Clarity stage that lifts the part of the voice that carries words
+- 32 kbit/s Opus so the whole voice is sent, and optimised audio in debug builds
+- Switches for noise removal, even volume and clarity in all apps
+- Play every talker at the same level
+- Hand each finished press to the app
+- Traits and the caption worker
+- Don't play a talker who is in the same room
+- Speech to text and translation through local model servers
+- HANDSET colours and fonts
+- Header with the wordmark, TX and RX lamps, station and address
+- The LCD display
+- Channel keys 01 to 10
+- Captions for what others say
+- Keep the captions choice in the settings file
+- Sign release APKs with the project key
+
+### Fixed
+
+- Beep when the last packet of a transmission arrives late
+- Leave a gap between the status bar and the title
+- Keep Wi-Fi and the CPU awake while the radio is on
+- Pause the speaker while there is nothing to hear
+- Keep enough audio queued for speakers that take big blocks, and reopen audio on request
+- Reopen audio when a headset is plugged in or removed
+- Follow the system default device when a headset is plugged in
+- Announce again every few seconds, so a sleeping phone is found
+- Count only sustained, clearly louder sound as speech
+- Don't turn up an echo of the other device's speaker
+- Ctutils 0.4.4 for RUSTSEC-2026-0385
+- Drop the unmaintained pin-utils and chrono
+- Url 2.5.9 and cookie 0.18.3 for RUSTSEC-2026-0592 and RUSTSEC-2026-0594
+- Install the ALSA headers with plain apt
+- Jiff 1.0 renamed Zoned to ZonedDateTime
+- Point jiff-static at syn 3.0.10 so the lockfile matches
+- Serde_json 1.0.157 for RUSTSEC-2026-0649, 0650 and 0659
+- Free ports and printable model text
+- Serde_json 1.0.157 and serde 1.0.230 for cargo-deny
+
+### Documentation
+
+- Roadmap order, Android before the rest of the desktop GUI
+- Security threat model and the encryption part of the protocol
+- Say what causes an echo and what to do about it
+- DeepFilterNet is better in loud rooms but not adopted yet
+- Opus neural loss hiding helps with bursts, decided after field data
+- Echo cancellation is possible in pure Rust, and still not built
+- On Android, our own voice processing, not the phone's
+- How the voice is processed
+- Even volume lifts at most 20 dB, and evening on the listening side is off
+- The room echo guard and its key
+- Keep the HANDSET design direction in the repo
+- How to set up the caption models by hand
+
+### Tests
+
+- Two groups on different channels never hear each other
+- Wait for the channel to report open before checking it
+- Wait for the conversation snapshot instead of sleeping
+- Wait for clean audio in the two-node test
+- The speaker pauses when quiet and wakes for the first frame
+
+### Build and CI
+
+- Build and check the desktop app on three systems
+- Install the Linux GUI packages with apt-get
+- Bump taiki-e/install-action
+- Bump the actions-minor-and-patch group across 1 directory with 2 updates
+
+### Dependencies
+
+- Bump @types/node in /apps/takkie-app/ui
+- Bump toml_edit from 0.24.0+spec-1.1.0 to 0.25.15+spec-1.1.0
+- Bump getrandom from 0.3.4 to 0.4.3
+- Bump toml from 0.9.11+spec-1.1.0 to 1.1.6+spec-1.1.0
+- Bump the cargo-minor-and-patch group across 1 directory with 2 updates
+- Bump the cargo-minor-and-patch group across 1 directory with 8 updates
+- Bump the npm-minor-and-patch group across 1 directory with 4 updates
+- Bump the cargo-minor-and-patch group across 1 directory with 6 updates
+- Bump the npm-minor-and-patch group across 1 directory with 7 updates
+- Bump jiff from 0.2.38 to 1.0.2
+- Bump mdns-sd from 0.21.7 to 0.22.1
+- Bump the npm-minor-and-patch group across 1 directory with 7 updates
+- Bump the cargo-minor-and-patch group across 1 directory with 5 updates
+
+### Maintenance
+
+- Faster dev builds, no debug info for dependencies
+- Keep the VS Code file watcher out of build output
+- Keep the VS Code file watcher out of build output
+- Allow MPL-2.0 for audio_thread_priority
+
+### Other
+
+- Keep Wi-Fi and the CPU awake while the radio is on
+
+
 ## [0.2.0-alpha.1] - 2026-10-10
 
 ### Added
@@ -113,6 +252,7 @@ All notable changes to local-takkie. The format follows
 - Drop a stray blank line in Cargo.toml
 - Discovery example runs the full peer stack with Hello and expiry
 - Deny unwrap and expect across the workspace
+- V0.2.0-alpha.1
 
 
 ## [0.1.1] - 2026-10-08

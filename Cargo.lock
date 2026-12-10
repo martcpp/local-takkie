@@ -4705,7 +4705,7 @@ dependencies = [
 
 [[package]]
 name = "takkie-app"
-version = "0.2.0-alpha.1"
+version = "0.3.0-alpha.1"
 dependencies = [
  "gethostname",
  "serde",
@@ -4720,7 +4720,7 @@ dependencies = [
 
 [[package]]
 name = "takkie-core"
-version = "0.2.0-alpha.1"
+version = "0.3.0-alpha.1"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -4731,7 +4731,7 @@ dependencies = [
 
 [[package]]
 name = "takkie-engine"
-version = "0.2.0-alpha.1"
+version = "0.3.0-alpha.1"
 dependencies = [
  "arc-swap",
  "cpal",
@@ -4753,7 +4753,7 @@ dependencies = [
 
 [[package]]
 name = "takkie-speech"
-version = "0.2.0-alpha.1"
+version = "0.3.0-alpha.1"
 dependencies = [
  "crossbeam-channel",
  "serde_json",
@@ -4766,7 +4766,7 @@ dependencies = [
 
 [[package]]
 name = "takkie-tui"
-version = "0.2.0-alpha.1"
+version = "0.3.0-alpha.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -6460,7 +6460,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.2.0-alpha.1"
+version = "0.3.0-alpha.1"
 dependencies = [
  "anyhow",
  "semver",
