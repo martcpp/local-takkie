@@ -31,7 +31,8 @@ export function withSnapshot(state: AppState, snapshot: Snapshot, at = 0): AppSt
 }
 
 /** What to show while there is no network for other takkies to be on. */
-export const NO_NETWORK = 'No Wi-Fi or local network. Others can’t be found until it is back.'
+export const OFFLINE = 'No Wi-Fi or local network'
+export const NO_NETWORK = `${OFFLINE}. Others can’t be found until it is back.`
 
 export function withProblem(state: AppState, problem: string): AppState {
   return { ...state, snapshot: null, problem }
@@ -186,7 +187,7 @@ export function display(snapshot: Snapshot): Display {
   }
   const mismatch = mine.find((peer) => peer.mismatch)
   const problem = !snapshot.network
-    ? 'No Wi-Fi or local network'
+    ? OFFLINE
     : snapshot.inputDevice === null
       ? NO_MIC
       : (mic ?? (mismatch && `${mismatch.name || mismatch.id} uses a different passphrase`))

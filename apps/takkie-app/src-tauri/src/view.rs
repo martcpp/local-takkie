@@ -72,6 +72,7 @@ pub struct Running {
     name: String,
     port: u16,
     ip: Option<Ipv4Addr>,
+    headset: bool,
 }
 
 impl Running {
@@ -89,6 +90,11 @@ impl Running {
     /// Records whether this device is on a network other takkies can be on.
     pub fn note_network(&mut self, on_network: bool) {
         self.offline = !on_network;
+    }
+
+    /// Records whether a click on the headset button is what keeps us talking.
+    pub fn note_headset(&mut self, talking: bool) {
+        self.headset = talking;
     }
 
     /// Records where a phone's sound comes out.
@@ -124,7 +130,10 @@ pub struct SnapshotView {
     channel: u8,
     private: bool,
     transmitting: bool,
+    /// Talking was started by the headset button and stays on until the next click.
+    latched: bool,
     muted: bool,
+    half_duplex: bool,
     beeps: bool,
     noise_suppression: &'static str,
     auto_level: bool,
@@ -155,7 +164,9 @@ impl SnapshotView {
             channel: snapshot.channel.get(),
             private: snapshot.private,
             transmitting: snapshot.transmitting,
+            latched: running.headset && snapshot.transmitting,
             muted: snapshot.muted,
+            half_duplex: snapshot.half_duplex,
             beeps: snapshot.beeps,
             noise_suppression: snapshot.noise_suppression.name(),
             auto_level: snapshot.auto_level,
@@ -311,6 +322,7 @@ mod tests {
             private: true,
             transmitting: false,
             muted: false,
+            half_duplex: true,
             beeps: true,
             noise_suppression: Strength::Strong,
             auto_level: true,
@@ -363,9 +375,19 @@ mod tests {
             offline["address"].is_null(),
             "no address to give without a network"
         );
+        running.note_headset(true);
+        let idle = SnapshotView::at(&snapshot(Vec::new()), &running, now);
+        assert!(!idle.latched, "not latched once the engine stopped talking");
+        let talking = EngineSnapshot {
+            transmitting: true,
+            ..snapshot(Vec::new())
+        };
+        assert!(SnapshotView::at(&talking, &running, now).latched);
         assert_eq!(json["id"], "00000000000000ab");
         assert_eq!(json["channel"], 4);
         assert_eq!(json["private"], true);
+        assert_eq!(json["halfDuplex"], true);
+        assert_eq!(json["latched"], false);
         assert_eq!(json["beeps"], true);
         assert_eq!(json["noiseSuppression"], "strong");
         assert_eq!(json["autoLevel"], true);

@@ -246,6 +246,8 @@ pub struct EngineSnapshot {
     pub transmitting: bool,
     /// Playback is muted.
     pub muted: bool,
+    /// The speaker goes quiet while we transmit.
+    pub half_duplex: bool,
     /// The start and end beeps are on.
     pub beeps: bool,
     /// How hard background noise is removed from the microphone.
@@ -619,6 +621,7 @@ impl Engine {
             private: shared.key.load().is_some(),
             transmitting: shared.transmitting.load(Relaxed),
             muted: shared.mix.controls.is_muted(),
+            half_duplex: shared.mix.controls.is_half_duplex(),
             beeps: shared.mix.controls.beeps(),
             noise_suppression: shared.voice.noise_suppression(),
             auto_level: shared.voice.auto_level(),
@@ -1130,6 +1133,21 @@ mod tests {
                     .count();
                 level > 0.1 && (114..=126).contains(&crossings)
             })
+    }
+
+    #[test]
+    fn the_snapshot_says_whether_the_speaker_goes_quiet_while_talking() {
+        let network = MemoryNetwork::new();
+        let node = |half_duplex| {
+            let config = EngineConfig {
+                display_name: "A".into(),
+                half_duplex,
+                ..EngineConfig::default()
+            };
+            started(&network, 440.0, config)
+        };
+        assert!(node(true).engine.snapshot().half_duplex);
+        assert!(!node(false).engine.snapshot().half_duplex);
     }
 
     #[test]

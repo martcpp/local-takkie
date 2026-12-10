@@ -154,11 +154,12 @@ impl Radio {
 
     /// What the main screen draws right now.
     pub fn view(&self) -> Result<SnapshotView, String> {
-        let running = self
+        let mut running = self
             .running
             .lock()
             .map(|running| running.clone())
             .unwrap_or_default();
+        running.note_headset(self.headset_talks());
         self.with(|engine| SnapshotView::at(&engine.snapshot(), &running, Instant::now()))
     }
 
