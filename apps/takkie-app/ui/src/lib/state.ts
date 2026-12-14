@@ -283,8 +283,14 @@ export function outputLabel(snapshot: Snapshot): string | null {
   if (snapshot.route) {
     return ROUTES[snapshot.route]
   }
-  return snapshot.outputDevice?.replace(/\s*\([^()]*\)\s*$/, '') || null
+  return withoutStream(snapshot.outputDevice)
 }
+
+/** The microphone in use, without the stream settings in brackets. */
+export const inputLabel = (snapshot: Snapshot) => withoutStream(snapshot.inputDevice)
+
+const withoutStream = (description: string | null) =>
+  description?.replace(/\s*\([^()]*\)\s*$/, '') || null
 
 /** Passphrases shorter than this get a warning. */
 export const SHORT_PASSPHRASE = 12

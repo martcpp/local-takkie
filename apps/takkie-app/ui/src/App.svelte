@@ -5,6 +5,7 @@
   import ChannelKeys from './lib/ChannelKeys.svelte'
   import Display from './lib/Display.svelte'
   import EventLog from './lib/EventLog.svelte'
+  import Footer from './lib/Footer.svelte'
   import Header from './lib/Header.svelte'
   import Levels from './lib/Levels.svelte'
   import OtherChannels from './lib/OtherChannels.svelte'
@@ -73,6 +74,10 @@
     </div>
   {/if}
 </main>
+
+{#if app.snapshot && !app.problem}
+  <Footer snapshot={app.snapshot} />
+{/if}
 
 <style>
   main {

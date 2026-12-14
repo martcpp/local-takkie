@@ -21,6 +21,7 @@ import {
   nextStrength,
   onChannel,
   ordered,
+  inputLabel,
   outputLabel,
   peerState,
   twoDigits,
@@ -312,6 +313,13 @@ suite('where sound comes out', () => {
 
   test('nothing is shown while no speaker runs', () => {
     expect(outputLabel({ ...snapshot(), outputDevice: null })).toBeNull()
+  })
+
+  test('the microphone is named the same way', () => {
+    expect(inputLabel({ ...snapshot(), inputDevice: 'Headset Mic (Jabra) (48000 Hz, 1 ch, f32)' })).toBe(
+      'Headset Mic (Jabra)',
+    )
+    expect(inputLabel({ ...snapshot(), inputDevice: null })).toBeNull()
   })
 })
 
