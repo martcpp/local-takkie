@@ -228,33 +228,50 @@
     background: var(--lcd-ink);
   }
 
-  /* The phone design: tags stacked beside the number, the line under it. */
+  /* The phone design: tags beside the number, or in a row under it with large text. */
   @media (max-width: 47.99rem) {
     .lcd {
-      grid-template-columns: 1fr auto;
-      grid-template-areas:
-        'channel tags'
-        'line line'
-        'mic mic';
+      container: lcd / inline-size;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: 0.5rem 1rem;
       padding: 1.25rem 1.25rem 1.125rem;
       border-radius: 0.75rem;
     }
 
     .number {
-      font-size: 6rem;
+      font-size: min(6rem, 24vw);
     }
 
     .tags {
       flex-direction: column;
       align-items: flex-end;
-      align-self: start;
+      margin-left: auto;
+    }
+
+    .line,
+    .mic {
+      flex: 1 1 100%;
+      min-width: 0;
     }
 
     .line {
       justify-content: flex-start;
-      margin: 1rem 0 0.875rem;
+      margin: 0.5rem 0 0.375rem;
       font-size: 1.5rem;
       text-align: left;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  /* rem here follows the text size setting, unlike in a media query. */
+  @container lcd (max-width: 13rem) {
+    .tags {
+      flex: 1 1 100%;
+      flex-direction: row;
+      justify-content: flex-start;
+      margin-left: 0;
     }
   }
 </style>

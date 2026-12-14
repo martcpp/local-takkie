@@ -69,8 +69,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem 2rem;
-    padding: 0.75rem max(0.75rem, env(safe-area-inset-right)) 0.75rem
-      max(0.75rem, env(safe-area-inset-left));
+    padding: 0.75rem max(0.75rem, env(safe-area-inset-right))
+      max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
     border-top: 1px solid var(--line);
     background: var(--graphite-900);
   }
@@ -168,6 +168,26 @@
   @media (min-width: 48rem) {
     .bar {
       padding: 0.875rem 1.875rem;
+    }
+  }
+
+  @media (max-width: 47.99rem) {
+    .controls {
+      flex: 1 1 100%;
+      flex-wrap: wrap;
+      gap: 0.5rem 1rem;
+      min-width: 0;
+    }
+
+    .volume {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .volume input {
+      flex: 1;
+      width: 5rem;
+      min-width: 0;
     }
   }
 </style>

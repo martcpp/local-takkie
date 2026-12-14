@@ -167,7 +167,14 @@ settings button), display (tags stacked on the right), the keys in two rows
 of five, ON CHANNEL, and the talk key at the bottom within reach of a thumb.
 
 Not in the design, below the people list: Other channels, "Add them by
-address", and the log.
+address", and the log. MIC, SPEAKER, VOLUME and Mute come last, under the
+talk key, when you scroll to the end.
+
+With large text the display tags, the channel keys and the people rows wrap
+instead of running off the side. The channel number keeps its size.
+
+Landscape and tablets: 48rem (768 points) wide or more gets the desktop
+layout. A screen under 30rem (480 points) tall gets a short talk key.
 
 ### 4. Terminal app
 

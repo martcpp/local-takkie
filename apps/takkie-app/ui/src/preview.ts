@@ -71,6 +71,9 @@ const scenes: Record<string, Partial<Snapshot>> = {
 }
 
 const scene = new URLSearchParams(location.search).get('scene') ?? 'rx'
+// The microphone question, before any snapshot: ?scene=ask or ?scene=refused.
+const microphone = scene === 'ask' ? 'prompt' : scene === 'refused' ? 'denied' : 'granted'
+let live = microphone === 'granted'
 let now: Snapshot = { ...base, ...scenes[scene] }
 
 function change(next: Partial<Snapshot>) {
@@ -81,7 +84,10 @@ type Args = Record<string, unknown>
 
 const commands: Record<string, (args: Args) => unknown> = {
   'plugin:app|version': () => '0.2.0-preview',
-  permissions: () => ({ microphone: 'granted', notifications: 'granted' }),
+  start_radio: () => {
+    live = true
+  },
+  permissions: () => ({ microphone, notifications: 'granted' }),
   request_permissions: () => ({ microphone: 'granted', notifications: 'granted' }),
   snapshot: () => now,
   list_devices: () => ({
@@ -113,6 +119,9 @@ mockIPC(
 
 let tick = 0
 setInterval(() => {
+  if (!live) {
+    return
+  }
   tick += 1
   const voice = now.transmitting ? 0.25 + 0.2 * Math.abs(Math.sin(tick / 3)) : 0.002
   void emit('engine-snapshot', { ...now, mic: { rms: voice / 3, peak: voice } })

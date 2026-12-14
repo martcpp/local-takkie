@@ -171,14 +171,24 @@
     }
   }
 
+  /* Two rows of five, or more rows with large text. The heading stays for screen readers. */
   @media (max-width: 47.99rem) {
+    header {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
     .keys {
-      grid-template-columns: repeat(5, 1fr);
+      grid-template-columns: repeat(auto-fill, minmax(max(17%, 2.75rem), 1fr));
       gap: 0.625rem;
     }
 
     .key {
-      min-height: 4.125rem;
+      min-height: 3.5rem;
       border-radius: 0.5rem;
     }
   }
