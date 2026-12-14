@@ -23,7 +23,8 @@ use super::transport::Transport;
 use crate::audio::mix::{MixInput, RxPacket};
 use crate::threads::{STOP_WITHIN, join_within};
 
-const MAX_NAME: usize = 64;
+/// The most of a name peers keep, in characters.
+pub(crate) const MAX_NAME: usize = 64;
 const HEARD_EVERY: Duration = Duration::from_secs(1);
 // How long a sender who sealed a packet counts as private.
 const PRIVATE_FOR: Duration = Duration::from_secs(30);

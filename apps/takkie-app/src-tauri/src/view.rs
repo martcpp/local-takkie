@@ -318,6 +318,7 @@ mod tests {
     fn snapshot(peers: Vec<PeerInfo>) -> EngineSnapshot {
         EngineSnapshot {
             id: PeerId::new(0xAB),
+            name: "studio-pc".into(),
             channel: ChannelId::try_from(4).unwrap(),
             private: true,
             transmitting: false,

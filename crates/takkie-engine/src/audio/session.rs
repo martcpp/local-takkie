@@ -307,6 +307,44 @@ impl<O: DeviceOpener> AudioSession<O> {
         }
     }
 
+    /// Moves one side to the device called `name` now, or back to following
+    /// the system default with `None`. A name that isn't there falls back
+    /// to the default with a warning, as at start. If nothing opens, the
+    /// default is retried like a lost device.
+    pub fn switch(&mut self, direction: Direction, name: Option<&str>) -> Vec<AudioEvent> {
+        let mut events = Vec::new();
+        let opened = match direction {
+            Direction::Input => {
+                self.input.close();
+                self.opener
+                    .open_input(name)
+                    .and_then(|source| spawn_tx(&self.wiring, source, &mut events))
+                    .map(|side| self.input = side)
+            }
+            Direction::Output => {
+                self.output.close();
+                self.opener
+                    .open_output(name)
+                    .and_then(|sink| spawn_mix(&self.wiring, sink, &mut events))
+                    .map(|side| self.output = side)
+            }
+        };
+        match opened {
+            Ok(()) if name.is_none() => {
+                let default = self.opener.default_device(direction);
+                match direction {
+                    Direction::Input => self.input.default = default,
+                    Direction::Output => self.output.default = default,
+                }
+            }
+            Ok(()) => {}
+            Err(error) => events.push(AudioEvent::Warning(format!(
+                "The {direction} didn't open ({error}); trying the default"
+            ))),
+        }
+        events
+    }
+
     /// Closes both devices, so the next [`poll`](Self::poll) opens the
     /// current defaults. For when the system moved sound somewhere else,
     /// like a headset being plugged in.
@@ -600,5 +638,52 @@ mod tests {
         *log.default_output.lock().unwrap() = Some("Headphones".into());
         session.poll(Instant::now() + Duration::from_secs(3));
         assert_eq!(opened(&log, Direction::Output), 1);
+    }
+
+    #[test]
+    fn a_side_moves_to_another_device_and_back_to_the_default() {
+        let log = Log::default();
+        *log.default_output.lock().unwrap() = Some("speakers".into());
+        let (mut session, _) = start(&log);
+        assert_eq!(
+            session.switch(Direction::Output, Some("usb")),
+            [started(Direction::Output)]
+        );
+        assert_eq!(session.output.default, None);
+        assert_eq!(
+            session.switch(Direction::Input, None),
+            [started(Direction::Input)]
+        );
+        assert_eq!(
+            session.switch(Direction::Output, None),
+            [started(Direction::Output)]
+        );
+        assert_eq!(session.output.default.as_deref(), Some("speakers"));
+        let opened = log.opened.lock().unwrap().clone();
+        assert_eq!(
+            opened[2..],
+            [
+                (Direction::Output, Some("usb".into())),
+                (Direction::Input, None),
+                (Direction::Output, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_device_that_does_not_open_gives_way_to_the_default() {
+        let log = Log::default();
+        let (mut session, _) = start(&log);
+        *log.failures.lock().unwrap() = 1;
+        let events = session.switch(Direction::Input, Some("usb"));
+        assert!(
+            matches!(&events[..], [AudioEvent::Warning(_)]),
+            "{events:?}"
+        );
+        assert_eq!(session.poll(Instant::now()), [started(Direction::Input)]);
+        assert_eq!(
+            log.opened.lock().unwrap().last(),
+            Some(&(Direction::Input, None))
+        );
     }
 }

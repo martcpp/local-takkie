@@ -99,6 +99,7 @@ const MAX_BURST: usize = 10;
 enum Cue {
     Start,
     End,
+    Test,
 }
 
 impl Cue {
@@ -106,6 +107,7 @@ impl Cue {
         match self {
             Self::Start => Tone::new(1_500.0, 60, PREFERRED_RATE),
             Self::End => Tone::new(1_000.0, 120, PREFERRED_RATE),
+            Self::Test => Tone::new(660.0, 400, PREFERRED_RATE),
         }
     }
 }
@@ -139,6 +141,7 @@ pub struct MixControls {
     muted: AtomicBool,
     half_duplex: AtomicBool,
     beeps: AtomicBool,
+    test_sound: AtomicBool,
     even_voices: AtomicBool,
     mute_nearby: AtomicBool,
     muted_peers: ArcSwap<Vec<PeerId>>,
@@ -151,6 +154,7 @@ impl Default for MixControls {
             muted: AtomicBool::new(false),
             half_duplex: AtomicBool::new(true),
             beeps: AtomicBool::new(false),
+            test_sound: AtomicBool::new(false),
             even_voices: AtomicBool::new(false),
             mute_nearby: AtomicBool::new(true),
             muted_peers: ArcSwap::default(),
@@ -208,6 +212,16 @@ impl MixControls {
     #[must_use]
     pub fn beeps(&self) -> bool {
         self.beeps.load(Relaxed)
+    }
+
+    /// Plays a short tone on our speaker only, at the playback volume. It
+    /// plays even when muted, since it was asked for.
+    pub fn play_test_sound(&self) {
+        self.test_sound.store(true, Relaxed);
+    }
+
+    fn take_test_sound(&self) -> bool {
+        self.test_sound.swap(false, Relaxed)
     }
 
     /// Brings every talker to the same level before mixing, or plays them
@@ -566,7 +580,7 @@ impl Mixer {
             out.fill(0.0);
         }
         let over = self.beep.as_mut().is_some_and(|(tone, cue)| {
-            let heard = !muted && (*cue == Cue::Start || !talking_over);
+            let heard = *cue == Cue::Test || (!muted && (*cue == Cue::Start || !talking_over));
             tone.mix_into(out, if heard { BEEP_LEVEL * volume } else { 0.0 });
             tone.is_done()
         });
@@ -584,6 +598,9 @@ impl Mixer {
             if transmitting && !self.was_transmitting {
                 self.beep = Some((Cue::Start.tone(), Cue::Start));
             }
+        }
+        if self.controls.take_test_sound() {
+            self.beep = Some((Cue::Test.tone(), Cue::Test));
         }
         self.was_transmitting = transmitting;
         let level = Level::of(out);
@@ -1621,6 +1638,22 @@ mod tests {
         half.controls().set_volume(0.5);
         let quiet = rms(&after_a_press(&mut half)[2]);
         assert!((quiet / loud - 0.5).abs() < 0.01, "{quiet} vs {loud}");
+    }
+
+    #[test]
+    fn the_test_sound_plays_once_at_the_volume_even_when_muted() {
+        let mut mixer = Mixer::new();
+        mixer.controls().set_muted(true);
+        mixer.controls().set_volume(0.5);
+        let t0 = Instant::now();
+        mixer.controls().play_test_sound();
+        let frames = ticks(&mut mixer, t0, 0..30);
+        assert_eq!(rms(&frames[0]), 0.0, "it starts on the next frame");
+        assert!(frames[1..21].iter().all(|frame| rms(frame) > 0.02));
+        assert!(frames[21..].iter().all(|frame| rms(frame) == 0.0));
+        assert!((25..=28).contains(&crossings(&frames[5])), "660 Hz");
+        let peak = frames[5].iter().fold(0.0_f32, |peak, s| peak.max(s.abs()));
+        assert!((peak - BEEP_LEVEL * 0.5).abs() < 0.01, "{peak}");
     }
 
     #[test]
