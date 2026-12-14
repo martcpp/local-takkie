@@ -187,6 +187,21 @@
     }
   }
 
+  /* A big target on a phone, but never so big the list above has no room. */
+  @media (max-width: 47.99rem) {
+    .ptt {
+      min-height: clamp(7rem, 22dvh, 12rem);
+    }
+
+    .plate {
+      padding: 0.75rem min(2.5rem, 6vw);
+    }
+
+    .label {
+      font-size: min(2.25rem, 9vw);
+    }
+  }
+
   /* Landscape on a phone: leave room for the list above. */
   @media (max-height: 30rem) {
     .ptt {

@@ -150,7 +150,8 @@
   /* The phone design. */
   @media (max-width: 47.99rem) {
     header {
-      gap: 1rem;
+      flex-wrap: wrap;
+      gap: 0.5rem 1rem;
       padding-top: calc(1rem + env(safe-area-inset-top));
       padding-left: max(1rem, env(safe-area-inset-left));
       padding-right: max(1rem, env(safe-area-inset-right));

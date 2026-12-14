@@ -130,6 +130,7 @@
     display: flex;
     align-items: center;
     gap: 0.75rem;
+    min-width: 0;
     padding: 0.5rem 0.375rem 0.5rem 0.75rem;
     border-radius: 0.5rem;
   }
@@ -195,6 +196,32 @@
 
   .wide {
     display: none;
+  }
+
+  /* With large text the state goes under the name, and Mute onto its own line. */
+  @media (max-width: 47.99rem) {
+    .here li {
+      flex-wrap: wrap;
+    }
+
+    .who {
+      flex: 1 1 8rem;
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+
+    .name {
+      flex: 1 1 4rem;
+    }
+
+    .line {
+      flex: 0 1 auto;
+      min-width: 0;
+    }
+
+    .mute {
+      margin-left: auto;
+    }
   }
 
   @media (min-width: 48rem) {
