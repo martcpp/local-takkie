@@ -17,9 +17,10 @@ use crate::view::{DevicesView, Running, SnapshotView, peer_id};
 pub struct Radio {
     engine: Mutex<Result<Engine, String>>,
     running: Arc<Mutex<Running>>,
-    // Two things can ask to talk. The radio transmits while either does.
+    // Three things can ask to talk. The radio transmits while any does.
     screen_talks: AtomicBool,
     headset_talks: AtomicBool,
+    shortcut_talks: AtomicBool,
 }
 
 impl Radio {
@@ -30,6 +31,7 @@ impl Radio {
             running: Arc::default(),
             screen_talks: AtomicBool::new(false),
             headset_talks: AtomicBool::new(false),
+            shortcut_talks: AtomicBool::new(false),
         }
     }
 
@@ -45,6 +47,12 @@ impl Radio {
         self.talk()
     }
 
+    /// The talk key was pressed or let go while another app was in front.
+    pub fn talk_from_shortcut(&self, on: bool) -> Result<(), String> {
+        self.shortcut_talks.store(on, Relaxed);
+        self.talk()
+    }
+
     /// Whether the headset button is what keeps us talking.
     pub fn headset_talks(&self) -> bool {
         self.headset_talks.load(Relaxed)
@@ -56,7 +64,9 @@ impl Radio {
     }
 
     fn talk(&self) -> Result<(), String> {
-        let on = self.screen_talks.load(Relaxed) || self.headset_talks.load(Relaxed);
+        let on = self.screen_talks.load(Relaxed)
+            || self.headset_talks.load(Relaxed)
+            || self.shortcut_talks.load(Relaxed);
         self.with(|engine| engine.set_transmitting(on))
     }
 
@@ -111,6 +121,7 @@ impl Radio {
     pub fn stop(&self, why: &str) {
         self.screen_talks.store(false, Relaxed);
         self.headset_talks.store(false, Relaxed);
+        self.shortcut_talks.store(false, Relaxed);
         if let Ok(mut engine) = self.engine.lock() {
             *engine = Err(why.to_owned());
         }
@@ -339,6 +350,18 @@ pub fn set_device(
     radio.with(|engine| engine.set_device(direction, name.as_deref()))
 }
 
+/// Talks while `key` is held in any app, or only in our window with `None`.
+#[tauri::command(async)]
+pub fn set_talk_shortcut(app: AppHandle, key: Option<String>) -> Result<(), String> {
+    crate::shortcut::set(&app, key.as_deref())
+}
+
+/// Why the talk key can't work while another app is in front, if it can't.
+#[tauri::command]
+pub fn talk_shortcut_limit() -> Option<&'static str> {
+    crate::shortcut::limit()
+}
+
 #[tauri::command(async)]
 pub fn list_devices() -> Result<DevicesView, String> {
     let devices = Engine::list_devices().map_err(|error| error.to_string())?;
@@ -391,11 +414,14 @@ mod tests {
         assert!(!radio.is_running());
         assert!(radio.talk_from_headset(true).is_err());
         assert!(radio.headset_talks.load(Relaxed));
+        assert!(radio.talk_from_shortcut(true).is_err());
+        assert!(radio.shortcut_talks.load(Relaxed));
         radio.stop("the app is closing");
         assert!(
             !radio.headset_talks.load(Relaxed),
             "stopping lets go of the button"
         );
+        assert!(!radio.shortcut_talks.load(Relaxed), "and of the key");
         let asked = radio.with(|engine| engine.set_muted(true));
         assert_eq!(
             asked,

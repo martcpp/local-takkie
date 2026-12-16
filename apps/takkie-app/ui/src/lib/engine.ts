@@ -100,6 +100,10 @@ export const setHeadsetButton = (on: boolean) => invoke<void>('set_headset_butto
 /** Does nothing if the engine already runs. */
 export const startRadio = (saved: Saved) => invoke<void>('start_radio', { saved })
 export const stopRadio = () => invoke<void>('stop_radio')
+/** Talks while `key`, a `KeyboardEvent.code`, is held in any app; `null` stops it. Desktop only. */
+export const setTalkShortcut = (key: string | null) => invoke<void>('set_talk_shortcut', { key })
+/** Why the talk key can't work while another app is in front, or `null` if it can. */
+export const talkShortcutLimit = () => invoke<string | null>('talk_shortcut_limit')
 /** Snapshots only flow while the window is on screen. */
 export const setOnScreen = (on: boolean) => invoke<void>('set_on_screen', { on })
 

@@ -3,6 +3,7 @@
 
   import type { Devices, Direction, Snapshot } from './engine'
   import EventLog from './EventLog.svelte'
+  import { keyName } from './keys'
   import LevelMeter from './LevelMeter.svelte'
   import Levels from './Levels.svelte'
   import { choices, micWarning, outputLabel, systemDefault, type LogLine } from './state'
@@ -16,6 +17,9 @@
     setDevice,
     setDisplayName,
     setHalfDuplex,
+    setTalkInBackground,
+    setTalkKey,
+    talking,
   } from './store.svelte'
 
   let { snapshot, log }: { snapshot: Snapshot | null; log: LogLine[] } = $props()
@@ -24,6 +28,9 @@
   let devices = $state<Devices | null>(null)
   let unlisted = $state<string | null>(null)
   let ownName = $state('')
+  // Waiting for the next key press to become the talk key.
+  let listening = $state(false)
+  let refused = $state<string | null>(null)
 
   const warning = $derived(snapshot && micWarning(snapshot.micAdvice))
   const route = $derived(snapshot && outputLabel(snapshot))
@@ -60,7 +67,35 @@
   function pick(direction: Direction, value: string) {
     void setDevice(direction, value || null)
   }
+
+  function listen(on: boolean) {
+    refused = null
+    listening = on
+  }
+
+  async function capture(event: KeyboardEvent) {
+    if (!listening) {
+      return
+    }
+    event.preventDefault()
+    if (event.repeat) {
+      return
+    }
+    if (event.code === 'Escape') {
+      listening = false
+      return
+    }
+    const modifier = /^(Shift|Control|Alt|Meta|OS)/.test(event.code)
+    if (!modifier && (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey)) {
+      refused = 'Press one key on its own, without Shift, Ctrl, Alt or the Windows key.'
+      return
+    }
+    listening = false
+    refused = await setTalkKey(event.code)
+  }
 </script>
+
+<svelte:window onkeydown={capture} />
 
 <header class="top">
   <button class="back" aria-label="Back to the radio" onclick={closeSettings}>
@@ -152,7 +187,44 @@
         </span>
       </label>
     </section>
+  {/if}
 
+  {#if !onPhone}
+    <section class="panel" aria-labelledby="ptt-title">
+      <h2 id="ptt-title">Push to talk</h2>
+      <div class="talk-key">
+        <span class="field">Talk key</span>
+        <kbd class="mono">{keyName(talking.code)}</kbd>
+        <button class="change" aria-pressed={listening} onclick={() => listen(!listening)}>
+          {listening ? 'Press a key…' : 'Change key'}
+        </button>
+      </div>
+      {#if listening}
+        <p class="hint" role="status">
+          Press the key to hold while you talk. Escape keeps {keyName(talking.code)}.
+        </p>
+      {/if}
+      {#if refused}<p class="hint caution" role="alert">{refused}</p>{/if}
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={talking.inBackground && !talking.limit}
+          disabled={Boolean(talking.limit)}
+          onchange={(event) => setTalkInBackground(event.currentTarget.checked)}
+        />
+        <span>
+          <span class="field">Also work when Takkie is in the background</span>
+          <span class="hint">
+            {talking.limit ??
+              'Uses a global shortcut: while Takkie runs, other apps don’t get the key. Pick one you don’t type with, such as F8.'}
+          </span>
+        </span>
+      </label>
+      {#if talking.problem}<p class="hint caution" role="alert">{talking.problem}</p>{/if}
+    </section>
+  {/if}
+
+  {#if snapshot}
     <div class="panel">
       <Levels {snapshot} />
     </div>
@@ -327,6 +399,38 @@
 
   .off {
     margin: 0;
+  }
+
+  .talk-key {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1rem;
+  }
+
+  .talk-key .field {
+    margin: 0;
+  }
+
+  kbd {
+    min-width: 5.5rem;
+    padding: 0.5rem 1rem;
+    text-align: center;
+    font-weight: 700;
+    background: var(--graphite-700);
+    border: 1px solid var(--line);
+    border-bottom-width: 3px;
+    border-radius: 0.375rem;
+  }
+
+  .change {
+    min-height: 2.5rem;
+    font-weight: 600;
+  }
+
+  .change[aria-pressed='true'] {
+    border-color: var(--lcd);
+    color: var(--lcd);
   }
 
   /* The phone design. */

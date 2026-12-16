@@ -30,6 +30,14 @@ const store = vi.hoisted(() => ({
   setKeepScreenOn: vi.fn(),
   setMuteNearby: vi.fn(),
   setNoiseSuppression: vi.fn(),
+  talking: {
+    code: 'Space',
+    inBackground: false,
+    limit: null as string | null,
+    problem: null as string | null,
+  },
+  setTalkKey: vi.fn(async (_code: string): Promise<string | null> => null),
+  setTalkInBackground: vi.fn(async (_on: boolean) => {}),
 }))
 
 vi.mock('./store.svelte', () => store)
@@ -40,6 +48,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   store.onPhone = false
   store.chosen = { input: null, output: null }
+  store.talking = { code: 'Space', inBackground: false, limit: null, problem: null }
 })
 
 afterEach(() => {
@@ -150,5 +159,86 @@ suite('settings', () => {
     expect(view.mic).toBeNull()
     expect(view.target.textContent).toContain('(now: Bluetooth)')
     expect(view.button('Play test sound')).toBeDefined()
+    expect(view.target.querySelector('#ptt-title')).toBeNull()
+  })
+})
+
+suite('the talk key in settings', () => {
+  const press = async (code: string, extra: KeyboardEventInit = {}) => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true, ...extra }))
+    await new Promise((done) => setTimeout(done, 0))
+    flushSync()
+  }
+
+  const panel = async (state: Snapshot | null = snapshot()) => {
+    const view = await render(state)
+    const change = view.target.querySelector<HTMLButtonElement>('.change')!
+    return {
+      ...view,
+      change,
+      key: () => view.target.querySelector('kbd')?.textContent?.trim(),
+      alert: () => view.target.querySelector('.talk-key ~ [role="alert"]')?.textContent?.trim(),
+      box: () =>
+        [...view.target.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].at(-1)!,
+    }
+  }
+
+  test('shows the key, and takes the next one pressed', async () => {
+    const view = await panel()
+    expect(view.key()).toBe('Space')
+    await press('F8')
+    expect(store.setTalkKey).not.toHaveBeenCalled()
+    view.change.click()
+    flushSync()
+    expect(view.change.textContent?.trim()).toBe('Press a key…')
+    await press('F8')
+    expect(store.setTalkKey).toHaveBeenCalledWith('F8')
+    expect(view.change.textContent?.trim()).toBe('Change key')
+  })
+
+  test('says why a key was refused', async () => {
+    store.setTalkKey.mockResolvedValueOnce('The number keys switch channels.')
+    const view = await panel()
+    view.change.click()
+    await press('Digit4')
+    expect(view.alert()).toBe('The number keys switch channels.')
+  })
+
+  test('wants one key on its own, and Escape keeps the old one', async () => {
+    const view = await panel()
+    view.change.click()
+    await press('KeyK', { ctrlKey: true })
+    expect(store.setTalkKey).not.toHaveBeenCalled()
+    expect(view.alert()).toContain('one key on its own')
+    await press('Escape')
+    expect(store.setTalkKey).not.toHaveBeenCalled()
+    expect(view.change.textContent?.trim()).toBe('Change key')
+  })
+
+  test('is offered while the radio is off', async () => {
+    const view = await panel(null)
+    expect(view.key()).toBe('Space')
+  })
+
+  test('can work in the background', async () => {
+    const view = await panel()
+    view.box().click()
+    expect(store.setTalkInBackground).toHaveBeenCalledWith(true)
+  })
+
+  test('says where the background is out of reach, or what went wrong', async () => {
+    store.talking = { code: 'F8', inBackground: true, limit: 'Wayland says no.', problem: null }
+    const limited = await panel()
+    expect(limited.box().disabled).toBe(true)
+    expect(limited.box().checked).toBe(false)
+    expect(limited.target.textContent).toContain('Wayland says no.')
+    unmount(shown!)
+    shown = undefined
+    document.body.innerHTML = ''
+
+    store.talking = { code: 'F8', inBackground: true, limit: null, problem: 'F8 is taken.' }
+    const taken = await panel()
+    expect(taken.box().checked).toBe(true)
+    expect(taken.target.textContent).toContain('F8 is taken.')
   })
 })
