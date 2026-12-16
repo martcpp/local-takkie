@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { Snapshot } from './engine'
-  import { blocked, buzz, spaceTalks, talkKey } from './ptt'
-  import { setTransmitting } from './store.svelte'
+  import { keyName } from './keys'
+  import { blocked, buzz, keyTalks, talkKey } from './ptt'
+  import { setTransmitting, talking } from './store.svelte'
 
   let { snapshot }: { snapshot: Snapshot } = $props()
 
@@ -33,7 +34,7 @@
   }
 
   function keydown(event: KeyboardEvent) {
-    if (!spaceTalks(event.code, event.target as HTMLElement | null)) {
+    if (!keyTalks(event.code, talking.code, event.target as HTMLElement | null)) {
       return
     }
     event.preventDefault()
@@ -43,7 +44,7 @@
   }
 
   function keyup(event: KeyboardEvent) {
-    if (event.code === 'Space' && held) {
+    if (event.code === talking.code && held) {
       event.preventDefault()
       talk(false)
     }
@@ -84,7 +85,7 @@
   <span class="plate">
     <span class="label">{key.label}</span>
     <span class="hint">
-      {key.hint}{#if key.state === 'resting'}<span class="keyboard">{' here, or hold Space'}</span>{/if}
+      {key.hint}{#if key.state === 'resting'}<span class="keyboard">{` here, or hold ${keyName(talking.code)}`}</span>{/if}
     </span>
   </span>
 </button>

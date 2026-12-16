@@ -4,6 +4,7 @@
 import { SvelteMap } from 'svelte/reactivity'
 
 import * as engine from './engine'
+import { DEFAULT_TALK_KEY, keyName, talkKeyProblem } from './keys'
 import {
   SAVED,
   SHORT_PASSPHRASE,
@@ -77,6 +78,9 @@ export async function connect(): Promise<() => void> {
   }
   if (!headsetTalks) {
     await ask(engine.setHeadsetButton(false))
+  }
+  if (!onPhone) {
+    await followTalkKey()
   }
   await begin(engine.permissions())
   return () => stops.forEach((stop) => stop())
@@ -367,4 +371,71 @@ export async function setAutoLevel(on: boolean) {
 export async function setClarity(level: engine.Strength) {
   localStorage.setItem(CLARITY, level)
   await ask(engine.setClarity(level))
+}
+
+const TALK_KEY = 'talk-key'
+const TALK_IN_BACKGROUND = 'talk-in-background'
+
+let talkKeyCode = $state(localStorage.getItem(TALK_KEY) ?? DEFAULT_TALK_KEY)
+let inBackground = $state(localStorage.getItem(TALK_IN_BACKGROUND) === 'yes')
+let backgroundLimit = $state<string | null>(null)
+let backgroundProblem = $state<string | null>(null)
+
+/** The talk key, and whether it also works while another app is in front. */
+export const talking = {
+  /** A `KeyboardEvent.code`. */
+  get code() {
+    return talkKeyCode
+  },
+  get inBackground() {
+    return inBackground
+  },
+  /** Why this system can't have it in the background at all. */
+  get limit() {
+    return backgroundLimit
+  },
+  /** Why it isn't working in the background right now. */
+  get problem() {
+    return backgroundProblem
+  },
+}
+
+async function followTalkKey() {
+  try {
+    backgroundLimit = await engine.talkShortcutLimit()
+  } catch (problem) {
+    backgroundLimit = String(problem)
+  }
+  await applyShortcut()
+}
+
+// The choice is kept even when the key can't be had, so picking another fixes it.
+async function applyShortcut() {
+  const wanted = inBackground && !backgroundLimit
+  const problem = wanted ? talkKeyProblem(talkKeyCode, true) : null
+  try {
+    await engine.setTalkShortcut(wanted && !problem ? talkKeyCode : null)
+    backgroundProblem = problem
+  } catch (failed) {
+    backgroundProblem = `${keyName(talkKeyCode)} can’t be used in the background: ${failed}`
+  }
+}
+
+/** Makes `code` the talk key, or says why it can't be. Remembered. */
+export async function setTalkKey(code: string): Promise<string | null> {
+  const problem = talkKeyProblem(code, inBackground && !backgroundLimit)
+  if (problem) {
+    return problem
+  }
+  talkKeyCode = code
+  localStorage.setItem(TALK_KEY, code)
+  await applyShortcut()
+  return null
+}
+
+/** Lets the talk key work while another app is in front, or not. Remembered. */
+export async function setTalkInBackground(on: boolean) {
+  inBackground = on
+  localStorage.setItem(TALK_IN_BACKGROUND, yesNo(on))
+  await applyShortcut()
 }

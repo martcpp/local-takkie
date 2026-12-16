@@ -4,6 +4,7 @@ mod address;
 mod commands;
 mod headset;
 mod mobile;
+mod shortcut;
 mod view;
 
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -368,7 +369,10 @@ pub fn run() -> tauri::Result<()> {
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )
         .try_init();
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder.plugin(shortcut::plugin());
+    let app = builder
         .plugin(mobile::permissions())
         .plugin(mobile::multicast())
         .plugin(mobile::service())
@@ -406,6 +410,8 @@ pub fn run() -> tauri::Result<()> {
             commands::set_device,
             commands::set_half_duplex,
             commands::play_test_sound,
+            commands::set_talk_shortcut,
+            commands::talk_shortcut_limit,
         ])
         .build(tauri::generate_context!())?;
     app.run(|app, event| {

@@ -69,6 +69,7 @@ const scenes: Record<string, Partial<Snapshot>> = {
   room: { peers: everyone.map((one) => (one.id === 'b2' ? { ...one, nearby: true } : one)) },
   muted: { peers: everyone.map((one) => (one.id === 'b2' ? { ...one, muted: true } : one)) },
   empty: { channel: 3, private: false },
+  wayland: {},
 }
 
 const scene = new URLSearchParams(location.search).get('scene') ?? 'rx'
@@ -127,6 +128,14 @@ const commands: Record<string, (args: Args) => unknown> = {
   add_peer: ({ address }) => String(address).trim(),
   set_peer_muted: ({ peer: id, muted }) =>
     change({ peers: now.peers.map((one) => (one.id === id ? { ...one, muted: Boolean(muted) } : one)) }),
+  talk_shortcut_limit: () =>
+    scene === 'wayland' ? 'Wayland doesn’t let apps listen for keys in the background.' : null,
+  // Pause stands for a key another app already has.
+  set_talk_shortcut: ({ key }) => {
+    if (key === 'Pause') {
+      throw 'HotKey already registered'
+    }
+  },
 }
 
 mockIPC(
