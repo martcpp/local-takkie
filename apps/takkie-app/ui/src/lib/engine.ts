@@ -76,6 +76,15 @@ export type EngineEvent =
 export type Device = { name: string; isDefault: boolean }
 export type Devices = { inputs: Device[]; outputs: Device[] }
 
+/** What Settings keeps between runs; `null` is the default. */
+export type Saved = {
+  name: string | null
+  inputDevice: string | null
+  outputDevice: string | null
+  halfDuplex: boolean | null
+  beeps: boolean | null
+}
+
 export type Grant = 'granted' | 'denied' | 'prompt' | 'prompt-with-rationale'
 
 /** Runtime permissions. On a computer both are always granted. */
@@ -89,7 +98,7 @@ export const setKeepScreenOn = (on: boolean) => invoke<void>('set_keep_screen_on
 /** Only does something on a phone. */
 export const setHeadsetButton = (on: boolean) => invoke<void>('set_headset_button', { on })
 /** Does nothing if the engine already runs. */
-export const startRadio = () => invoke<void>('start_radio')
+export const startRadio = (saved: Saved) => invoke<void>('start_radio', { saved })
 export const stopRadio = () => invoke<void>('stop_radio')
 /** Snapshots only flow while the window is on screen. */
 export const setOnScreen = (on: boolean) => invoke<void>('set_on_screen', { on })
@@ -100,6 +109,16 @@ export const setTransmitting = (on: boolean) => invoke<void>('set_transmitting',
 export const setMuted = (muted: boolean) => invoke<void>('set_muted', { muted })
 export const setVolume = (volume: number) => invoke<void>('set_volume', { volume })
 export const setBeeps = (on: boolean) => invoke<void>('set_beeps', { on })
+export const setHalfDuplex = (on: boolean) => invoke<void>('set_half_duplex', { on })
+/** A short tone on our own speaker. */
+export const playTestSound = () => invoke<void>('play_test_sound')
+/** A blank name goes back to the device's own. */
+export const setDisplayName = (name: string) => invoke<void>('set_display_name', { name })
+/** The name used when none is typed: the computer's, or the phone's. */
+export const defaultName = () => invoke<string>('default_name')
+/** `null` follows the system default. */
+export const setDevice = (direction: Direction, name: string | null) =>
+  invoke<void>('set_device', { direction, name })
 export const setNoiseSuppression = (level: Strength) =>
   invoke<void>('set_noise_suppression', { level })
 export const setAutoLevel = (on: boolean) => invoke<void>('set_auto_level', { on })

@@ -69,16 +69,14 @@ pub struct Running {
     // "on a network".
     offline: bool,
     route: Option<Route>,
-    name: String,
     port: u16,
     ip: Option<Ipv4Addr>,
     headset: bool,
 }
 
 impl Running {
-    /// Records the name others see and the port we listen on.
-    pub fn note_station(&mut self, name: &str, port: u16) {
-        name.clone_into(&mut self.name);
+    /// Records the port we listen on.
+    pub fn note_port(&mut self, port: u16) {
         self.port = port;
     }
 
@@ -156,7 +154,7 @@ impl SnapshotView {
     pub fn at(snapshot: &EngineSnapshot, running: &Running, now: Instant) -> Self {
         Self {
             id: snapshot.id.to_string(),
-            name: running.name.clone(),
+            name: snapshot.name.clone(),
             address: running
                 .ip
                 .filter(|_| !running.offline)
@@ -357,14 +355,13 @@ mod tests {
         assert!(json["outputDevice"].is_null());
         assert_eq!(json["network"], true);
         assert!(json["route"].is_null());
-        assert_eq!(json["name"], "");
+        assert_eq!(json["name"], "studio-pc");
         assert!(json["address"].is_null());
-        running.note_station("studio-pc", 50_211);
+        running.note_port(50_211);
         running.note_ip(Some(Ipv4Addr::new(192, 168, 1, 24)));
-        let named =
+        let addressed =
             serde_json::to_value(SnapshotView::at(&snapshot(Vec::new()), &running, now)).unwrap();
-        assert_eq!(named["name"], "studio-pc");
-        assert_eq!(named["address"], "192.168.1.24:50211");
+        assert_eq!(addressed["address"], "192.168.1.24:50211");
         running.note_route(Some(Route::Bluetooth));
         let routed = SnapshotView::at(&snapshot(Vec::new()), &running, now);
         assert_eq!(serde_json::to_value(&routed).unwrap()["route"], "bluetooth");

@@ -1,23 +1,33 @@
 <script lang="ts">
   import { getVersion } from '@tauri-apps/api/app'
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
 
   import ChannelKeys from './lib/ChannelKeys.svelte'
   import Display from './lib/Display.svelte'
   import EventLog from './lib/EventLog.svelte'
   import Footer from './lib/Footer.svelte'
   import Header from './lib/Header.svelte'
-  import Levels from './lib/Levels.svelte'
   import OtherChannels from './lib/OtherChannels.svelte'
   import PassphraseDialog from './lib/PassphraseDialog.svelte'
   import PeerList from './lib/PeerList.svelte'
   import PermissionGate from './lib/PermissionGate.svelte'
   import PttButton from './lib/PttButton.svelte'
+  import Settings from './lib/Settings.svelte'
   import { micGate } from './lib/state'
-  import { app, connect, shown, turnOn } from './lib/store.svelte'
+  import { app, connect, openSettings, page, shown, turnOn } from './lib/store.svelte'
 
   const version = getVersion()
   let passphrase: PassphraseDialog | undefined = $state()
+  let wasSettings = page.settings
+
+  // Back from Settings, keyboard focus goes where it left from.
+  $effect(() => {
+    const settings = page.settings
+    if (wasSettings && !settings) {
+      void tick().then(() => document.querySelector<HTMLElement>('header .settings')?.focus())
+    }
+    wasSettings = settings
+  })
 
   onMount(() => {
     const connected = connect()
@@ -33,50 +43,50 @@
   }}
 />
 
-<Header
-  snapshot={app.snapshot}
-  onSettings={() => document.getElementById('levels-title')?.scrollIntoView({ behavior: 'smooth' })}
-/>
+{#if page.settings}
+  <Settings snapshot={app.snapshot} log={app.log} />
+{:else}
+  <Header snapshot={app.snapshot} onSettings={openSettings} />
 
-<main>
-  {#if app.problem}
-    <section class="problem" role="alert">
-      <h2>The radio isn't running</h2>
-      <p>{app.problem}</p>
-      <button onclick={() => turnOn()}>Turn it on</button>
-    </section>
-  {:else if app.snapshot}
-    <Display snapshot={app.snapshot} onLock={() => passphrase?.open()} />
-    <ChannelKeys snapshot={app.snapshot} />
-    <PeerList snapshot={app.snapshot} />
-    <OtherChannels snapshot={app.snapshot} calls={app.calls} />
-    <Levels snapshot={app.snapshot} />
-    <PassphraseDialog
-      bind:this={passphrase}
-      channel={app.snapshot.channel}
-      isPrivate={app.snapshot.private}
-    />
-  {:else if app.access && micGate(app.access) !== 'ready'}
-    <PermissionGate access={app.access} />
-  {:else}
-    <p class="starting">Starting…</p>
-  {/if}
+  <main>
+    {#if app.problem}
+      <section class="problem" role="alert">
+        <h2>The radio isn't running</h2>
+        <p>{app.problem}</p>
+        <button onclick={() => turnOn()}>Turn it on</button>
+      </section>
+    {:else if app.snapshot}
+      <Display snapshot={app.snapshot} onLock={() => passphrase?.open()} />
+      <ChannelKeys snapshot={app.snapshot} />
+      <PeerList snapshot={app.snapshot} />
+      <OtherChannels snapshot={app.snapshot} calls={app.calls} />
+      <PassphraseDialog
+        bind:this={passphrase}
+        channel={app.snapshot.channel}
+        isPrivate={app.snapshot.private}
+      />
+    {:else if app.access && micGate(app.access) !== 'ready'}
+      <PermissionGate access={app.access} />
+    {:else}
+      <p class="starting">Starting…</p>
+    {/if}
 
-  <EventLog log={app.log} />
+    <EventLog log={app.log} />
 
-  <footer>
-    {#await version then number}version {number}{/await}
-  </footer>
+    <footer>
+      {#await version then number}version {number}{/await}
+    </footer>
+
+    {#if app.snapshot && !app.problem}
+      <div class="talk">
+        <PttButton snapshot={app.snapshot} />
+      </div>
+    {/if}
+  </main>
 
   {#if app.snapshot && !app.problem}
-    <div class="talk">
-      <PttButton snapshot={app.snapshot} />
-    </div>
+    <Footer snapshot={app.snapshot} />
   {/if}
-</main>
-
-{#if app.snapshot && !app.problem}
-  <Footer snapshot={app.snapshot} />
 {/if}
 
 <style>

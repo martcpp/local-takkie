@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snapshot } from './engine'
-  import { meter, micWarning, nextStrength } from './state'
+  import { nextStrength } from './state'
   import {
     headset,
     onPhone,
@@ -15,19 +15,10 @@
   } from './store.svelte'
 
   let { snapshot }: { snapshot: Snapshot } = $props()
-
-  const warning = $derived(micWarning(snapshot.micAdvice))
 </script>
 
 <section aria-labelledby="levels-title">
   <h2 id="levels-title">Sound</h2>
-  <div class="meters">
-    <span>Mic</span>
-    <meter class="mic" min="0" max="1" value={meter(snapshot.mic.peak)}></meter>
-    <span>Speaker</span>
-    <meter class="speaker" min="0" max="1" value={meter(snapshot.speaker.peak)}></meter>
-  </div>
-  {#if warning}<p class="warning" role="status">⚠️ {warning}</p>{/if}
   <div class="switches">
     <button aria-pressed={snapshot.beeps} class:on={snapshot.beeps} onclick={() => setBeeps(!snapshot.beeps)}>
       {snapshot.beeps ? '🔔 Beeps on' : '🔕 Beeps off'}
@@ -99,24 +90,6 @@
 </section>
 
 <style>
-  .meters {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    align-items: center;
-    gap: 0.375rem 0.75rem;
-  }
-
-  meter {
-    width: 100%;
-    height: 0.75rem;
-  }
-
-  .warning {
-    margin: 0.375rem 0 0;
-    color: var(--caution);
-    font-size: 0.875rem;
-  }
-
   .echo {
     margin-top: 0.625rem;
     color: var(--muted);
