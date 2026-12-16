@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 use takkie_core::{ChannelId, Passphrase};
-use takkie_engine::{Engine, EngineConfig, EngineEvent, EngineStats, Strength};
+use takkie_engine::{Direction, Engine, EngineConfig, EngineEvent, EngineStats, Strength};
 use tauri::{AppHandle, State};
 
 use crate::address::peer_address;
@@ -76,11 +76,10 @@ impl Radio {
             return Ok(false);
         }
         let noting = Arc::clone(&self.running);
-        let name = config.display_name.clone();
         let started = match Engine::start(config) {
             Ok((engine, events)) => {
                 if let Ok(mut running) = self.running.lock() {
-                    running.note_station(&name, engine.port());
+                    running.note_port(engine.port());
                 }
                 let forwarding = std::thread::Builder::new()
                     .name("takkie-app-events".into())
@@ -297,6 +296,49 @@ pub fn set_mute_nearby(radio: State<'_, Radio>, on: bool) -> Result<(), String> 
     radio.with(|engine| engine.set_mute_nearby(on))
 }
 
+#[tauri::command]
+pub fn set_half_duplex(radio: State<'_, Radio>, on: bool) -> Result<(), String> {
+    radio.with(|engine| engine.set_half_duplex(on))
+}
+
+#[tauri::command]
+pub fn play_test_sound(radio: State<'_, Radio>) -> Result<(), String> {
+    radio.with(Engine::play_test_sound)
+}
+
+/// Renames us at once. A blank name goes back to this device's own.
+#[tauri::command]
+pub fn set_display_name(radio: State<'_, Radio>, name: &str) -> Result<(), String> {
+    let name = crate::station_name(Some(name));
+    radio.with(|engine| engine.set_display_name(&name))?;
+    Ok(())
+}
+
+/// The name we go by when none is typed.
+#[tauri::command(async)]
+pub fn default_name() -> String {
+    crate::device_name()
+}
+
+fn direction(name: &str) -> Result<Direction, String> {
+    match name {
+        "input" => Ok(Direction::Input),
+        "output" => Ok(Direction::Output),
+        _ => Err(format!("{name:?} isn't input or output")),
+    }
+}
+
+/// Moves the microphone or speaker to `name`, or to the system default with `None`.
+#[tauri::command]
+pub fn set_device(
+    radio: State<'_, Radio>,
+    direction: &str,
+    name: Option<String>,
+) -> Result<(), String> {
+    let direction = self::direction(direction)?;
+    radio.with(|engine| engine.set_device(direction, name.as_deref()))
+}
+
 #[tauri::command(async)]
 pub fn list_devices() -> Result<DevicesView, String> {
     let devices = Engine::list_devices().map_err(|error| error.to_string())?;
@@ -320,6 +362,14 @@ mod tests {
 
         assert!(join(0, None).is_err());
         assert!(join(11, None).is_err());
+    }
+
+    #[test]
+    fn a_direction_is_input_or_output() {
+        assert_eq!(direction("input"), Ok(Direction::Input));
+        assert_eq!(direction("output"), Ok(Direction::Output));
+        assert!(direction("Input").is_err());
+        assert!(direction("").is_err());
     }
 
     #[test]

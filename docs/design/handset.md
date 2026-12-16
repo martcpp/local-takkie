@@ -140,12 +140,20 @@ talks. Off, both are Line grey.
 A back arrow, TAKKIE SETTINGS, and "Changes are saved as you make them".
 Sections, each a panel:
 
-- **Station:** display name.
+- **Station:** display name. It applies when you leave the field; left
+  empty, the computer's or phone's own name is used.
 - **Audio:** microphone and speaker pickers, the microphone's level, "Play
-  test sound", and half-duplex.
+  test sound", and half-duplex. The speaker has a level too, so the test
+  sound shows. On the phone there are no pickers: sound goes where the
+  phone sends it, and the section says where that is now.
 - **Sound** (not in the design): beeps, noise removal, even volume,
   clarity, room echo guard; on the phone the headset button and keeping the
   screen on.
+
+Every choice is kept between runs. A microphone or speaker that won't open
+when the radio starts gives way to the default, with a line in the log,
+which shows at the bottom of Settings too. Settings is its own page in the
+window's history, so the phone's back gesture returns to the radio.
 - **Push to talk** (desktop only): the talk key with "Change key", and "Also
   work when Takkie is in the background".
 - **Channel passphrases:** a row per channel: Open with "Set passphrase", or

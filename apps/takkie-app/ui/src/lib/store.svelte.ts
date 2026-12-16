@@ -5,10 +5,12 @@ import { SvelteMap } from 'svelte/reactivity'
 
 import * as engine from './engine'
 import {
+  SAVED,
   SHORT_PASSPHRASE,
   asStrength,
   initial,
   micGate,
+  savedFrom,
   withAccess,
   withEvent,
   withNote,
@@ -86,7 +88,7 @@ async function begin(asked: Promise<engine.Access>) {
   try {
     state = withAccess(state, await asked)
     if (state.access && micGate(state.access) === 'ready') {
-      await engine.startRadio()
+      await engine.startRadio(savedFrom(localStorage))
       await restoreVoice()
       state = withSnapshot(state, await engine.snapshot(), Date.now())
     }
@@ -212,7 +214,112 @@ export const setTransmitting = (on: boolean) => ask(engine.setTransmitting(on))
 export const setPeerMuted = (peer: string, muted: boolean) => ask(engine.setPeerMuted(peer, muted))
 export const setMuted = (muted: boolean) => ask(engine.setMuted(muted))
 export const setVolume = (volume: number) => ask(engine.setVolume(volume))
-export const setBeeps = (on: boolean) => ask(engine.setBeeps(on))
+
+const SETTINGS = '#settings'
+
+let settingsOpen = $state(location.hash === SETTINGS)
+// Whether going back in history leads to the radio.
+let fromRadio = false
+
+window.addEventListener('hashchange', () => {
+  settingsOpen = location.hash === SETTINGS
+  if (!settingsOpen) {
+    fromRadio = false
+  }
+})
+
+export const page = {
+  get settings() {
+    return settingsOpen
+  },
+}
+
+/** Shows Settings as a history entry, so the phone's back gesture leaves it. */
+export function openSettings() {
+  fromRadio = true
+  location.hash = SETTINGS
+}
+
+export function closeSettings() {
+  if (fromRadio) {
+    history.back()
+    return
+  }
+  history.replaceState(null, '', location.pathname + location.search)
+  settingsOpen = false
+}
+
+function remember(key: string, value: string | null) {
+  if (value === null) {
+    localStorage.removeItem(key)
+  } else {
+    localStorage.setItem(key, value)
+  }
+}
+
+const yesNo = (on: boolean) => (on ? 'yes' : 'no')
+
+let chosenInput = $state(localStorage.getItem(SAVED.inputDevice))
+let chosenOutput = $state(localStorage.getItem(SAVED.outputDevice))
+
+/** The microphone and speaker picked in Settings; `null` follows the system. */
+export const chosen = {
+  get input() {
+    return chosenInput
+  },
+  get output() {
+    return chosenOutput
+  },
+}
+
+/** Renames us at once. Empty goes back to the device's own name. Remembered. */
+export async function setDisplayName(name: string) {
+  const typed = name.trim()
+  remember(SAVED.name, typed || null)
+  // A stopped radio picks it up when it starts.
+  if (state.snapshot) {
+    await ask(engine.setDisplayName(typed))
+  }
+}
+
+/** Picks a microphone or speaker, or `null` for the system default. Remembered. */
+export async function setDevice(direction: engine.Direction, name: string | null) {
+  if (direction === 'input') {
+    chosenInput = name
+  } else {
+    chosenOutput = name
+  }
+  remember(direction === 'input' ? SAVED.inputDevice : SAVED.outputDevice, name)
+  if (state.snapshot) {
+    await ask(engine.setDevice(direction, name))
+  }
+}
+
+/** The microphones and speakers to pick from, or why they can't be listed. */
+export async function listDevices(): Promise<engine.Devices | string> {
+  try {
+    return await engine.listDevices()
+  } catch (problem) {
+    return String(problem)
+  }
+}
+
+/** The name used when none is typed, or `''` if it can't be found. */
+export const defaultName = () => engine.defaultName().catch(() => '')
+
+export const playTestSound = () => ask(engine.playTestSound())
+
+/** Quiets the speaker while we talk, or not. Remembered. */
+export async function setHalfDuplex(on: boolean) {
+  localStorage.setItem(SAVED.halfDuplex, yesNo(on))
+  await ask(engine.setHalfDuplex(on))
+}
+
+/** Beeps on or off. Remembered. */
+export async function setBeeps(on: boolean) {
+  localStorage.setItem(SAVED.beeps, yesNo(on))
+  await ask(engine.setBeeps(on))
+}
 
 const NOISE = 'noise-suppression'
 const AUTO_LEVEL = 'auto-level'
