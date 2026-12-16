@@ -104,6 +104,11 @@ fn start_radio(app: AppHandle) -> Result<(), String> {
         display_name: device_name(),
         ..EngineConfig::default()
     };
+    match mobile::ask_local_network(&app) {
+        Ok(true) => {}
+        Ok(false) => tracing::warn!("local network access refused, so no one can be found"),
+        Err(error) => tracing::warn!("couldn't ask for local network access: {error}"),
+    }
     // Before the engine, so its first mDNS answers aren't dropped.
     match mobile::set_multicast_lock(&app, true) {
         Ok(true) => {}
