@@ -121,14 +121,15 @@ fn txt(service: &ResolvedService) -> HashMap<String, String> {
 pub struct Discovery {
     daemon: ServiceDaemon,
     fullname: String,
+    // From the first name, so a rename updates us instead of a leave and a join.
+    label: String,
     announcement: Announcement,
 }
 
-fn service_info(announcement: &Announcement) -> Result<ServiceInfo, DiscoveryError> {
-    let label = host_label(&announcement.name, announcement.id);
+fn service_info(label: &str, announcement: &Announcement) -> Result<ServiceInfo, DiscoveryError> {
     let info = ServiceInfo::new(
         SERVICE,
-        &label,
+        label,
         &format!("{label}.local."),
         "",
         announcement.port,
@@ -147,12 +148,14 @@ impl Discovery {
         let daemon = ServiceDaemon::new()?;
         // Our transport is IPv4, and a loopback address is no use to peers.
         daemon.disable_interface(vec![IfKind::IPv6, IfKind::LoopbackV4])?;
-        let info = service_info(announcement)?;
+        let label = host_label(&announcement.name, announcement.id);
+        let info = service_info(&label, announcement)?;
         let fullname = info.get_fullname().to_string();
         daemon.register(info)?;
         Ok(Self {
             daemon,
             fullname,
+            label,
             announcement: announcement.clone(),
         })
     }
@@ -166,7 +169,8 @@ impl Discovery {
     /// # Errors
     /// [`DiscoveryError`] if the daemon has stopped.
     pub fn announce_again(&self) -> Result<(), DiscoveryError> {
-        self.daemon.register(service_info(&self.announcement)?)?;
+        self.daemon
+            .register(service_info(&self.label, &self.announcement)?)?;
         Ok(())
     }
 
@@ -178,12 +182,29 @@ impl Discovery {
         if self.announcement.channel == channel {
             return Ok(());
         }
-        let updated = Announcement {
+        self.update(Announcement {
             channel,
             ..self.announcement.clone()
-        };
+        })
+    }
+
+    /// Announces a new display name, so peers see it in our TXT record.
+    ///
+    /// # Errors
+    /// [`DiscoveryError`] if the daemon refuses the updated record.
+    pub fn set_name(&mut self, name: &str) -> Result<(), DiscoveryError> {
+        if self.announcement.name == name {
+            return Ok(());
+        }
+        self.update(Announcement {
+            name: name.to_owned(),
+            ..self.announcement.clone()
+        })
+    }
+
+    fn update(&mut self, updated: Announcement) -> Result<(), DiscoveryError> {
         // Registering the same name again replaces the record and re-announces it.
-        self.daemon.register(service_info(&updated)?)?;
+        self.daemon.register(service_info(&self.label, &updated)?)?;
         self.announcement = updated;
         Ok(())
     }
@@ -432,16 +453,30 @@ mod tests {
     }
 
     #[test]
-    fn the_service_record_carries_the_channel_and_keeps_its_name() {
-        let on_four = service_info(&kitchen()).unwrap();
-        let on_nine = service_info(&Announcement {
-            channel: ChannelId::try_from(9).unwrap(),
-            ..kitchen()
-        })
+    fn the_service_record_keeps_its_name_when_the_channel_or_ours_changes() {
+        let label = host_label("Kitchen", ID);
+        let on_four = service_info(&label, &kitchen()).unwrap();
+        let on_nine = service_info(
+            &label,
+            &Announcement {
+                channel: ChannelId::try_from(9).unwrap(),
+                ..kitchen()
+            },
+        )
+        .unwrap();
+        let renamed = service_info(
+            &label,
+            &Announcement {
+                name: "Pantry".into(),
+                ..kitchen()
+            },
+        )
         .unwrap();
         assert_eq!(on_four.get_property_val_str("ch"), Some("4"));
         assert_eq!(on_nine.get_property_val_str("ch"), Some("9"));
+        assert_eq!(renamed.get_property_val_str("name"), Some("Pantry"));
         assert_eq!(on_four.get_fullname(), on_nine.get_fullname());
+        assert_eq!(on_four.get_fullname(), renamed.get_fullname());
         assert_eq!(on_nine.get_port(), 40_000);
     }
 
