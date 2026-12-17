@@ -7,6 +7,7 @@ mod mobile;
 mod shortcut;
 mod view;
 
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -115,6 +116,7 @@ struct Saved {
     output_device: Option<String>,
     half_duplex: Option<bool>,
     beeps: Option<bool>,
+    peers: Vec<String>,
 }
 
 impl Saved {
@@ -126,8 +128,24 @@ impl Saved {
             output_device: self.output_device.clone().filter(|_| with_devices),
             half_duplex: self.half_duplex.unwrap_or(defaults.half_duplex),
             beeps: self.beeps.unwrap_or(defaults.beeps),
+            static_peers: self.static_peers(),
             ..defaults
         }
+    }
+
+    /// The manual peers that still parse, each once.
+    fn static_peers(&self) -> Vec<SocketAddr> {
+        let mut peers = Vec::new();
+        for addr in self
+            .peers
+            .iter()
+            .filter_map(|typed| address::peer_address(typed).ok())
+        {
+            if !peers.contains(&addr) {
+                peers.push(addr);
+            }
+        }
+        peers
     }
 
     fn names_a_device(&self) -> bool {
@@ -404,6 +422,8 @@ pub fn run() -> tauri::Result<()> {
             commands::set_volume,
             commands::set_peer_muted,
             commands::add_peer,
+            commands::check_peer,
+            commands::remove_peer,
             commands::set_beeps,
             commands::set_noise_suppression,
             commands::set_auto_level,
@@ -496,5 +516,21 @@ mod tests {
         assert_eq!(config.display_name, device_name());
         assert_eq!(config.half_duplex, defaults.half_duplex);
         assert_eq!(config.beeps, defaults.beeps);
+        assert!(config.static_peers.is_empty());
+    }
+
+    #[test]
+    fn saved_peers_are_called_from_the_start_once_each() {
+        let saved: Saved = serde_json::from_value(serde_json::json!({
+            "peers": ["192.168.1.90:50211", " 192.168.1.90:50211 ", "not an address", "10.0.0.7:4000"],
+        }))
+        .unwrap();
+        let peers: Vec<String> = saved
+            .config(true)
+            .static_peers
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(peers, ["192.168.1.90:50211", "10.0.0.7:4000"]);
     }
 }

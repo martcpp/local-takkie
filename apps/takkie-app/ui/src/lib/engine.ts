@@ -83,6 +83,8 @@ export type Saved = {
   outputDevice: string | null
   halfDuplex: boolean | null
   beeps: boolean | null
+  /** Addresses from Settings to call from the start. */
+  peers: string[]
 }
 
 export type Grant = 'granted' | 'denied' | 'prompt' | 'prompt-with-rationale'
@@ -132,6 +134,9 @@ export const setPeerMuted = (peer: string, muted: boolean) =>
   invoke<void>('set_peer_muted', { peer, muted })
 /** Calls a peer at a typed address; resolves to the address as the engine writes it. */
 export const addPeer = (address: string) => invoke<string>('add_peer', { address })
+/** Checks a typed address with the radio on or off; resolves to it as the engine writes it. */
+export const checkPeer = (address: string) => invoke<string>('check_peer', { address })
+export const removePeer = (address: string) => invoke<void>('remove_peer', { address })
 
 /** An empty or missing passphrase makes the channel open. */
 export const setChannel = (channel: number, passphrase?: string) =>

@@ -276,6 +276,19 @@ pub fn add_peer(radio: State<'_, Radio>, address: &str) -> Result<String, String
     Ok(addr.to_string())
 }
 
+/// Checks a typed address, radio on or off. Gives it back as the engine writes it.
+#[tauri::command]
+pub fn check_peer(address: &str) -> Result<String, String> {
+    peer_address(address).map(|addr| addr.to_string())
+}
+
+/// Stops calling a peer that was added by address.
+#[tauri::command]
+pub fn remove_peer(radio: State<'_, Radio>, address: &str) -> Result<(), String> {
+    let addr = peer_address(address)?;
+    radio.with(|engine| engine.remove_peer(addr)).map(drop)
+}
+
 #[tauri::command]
 pub fn set_beeps(radio: State<'_, Radio>, on: bool) -> Result<(), String> {
     radio.with(|engine| engine.set_beeps(on))
@@ -393,6 +406,16 @@ mod tests {
         assert_eq!(direction("output"), Ok(Direction::Output));
         assert!(direction("Input").is_err());
         assert!(direction("").is_err());
+    }
+
+    #[test]
+    fn a_typed_peer_is_checked_without_the_radio() {
+        assert_eq!(
+            check_peer(" 192.168.1.90:50211 "),
+            Ok("192.168.1.90:50211".to_owned())
+        );
+        assert!(check_peer("192.168.1.90").is_err());
+        assert!(check_peer("").is_err());
     }
 
     #[test]

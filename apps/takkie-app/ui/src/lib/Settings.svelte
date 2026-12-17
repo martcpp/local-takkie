@@ -19,10 +19,13 @@
     chosen,
     closeSettings,
     defaultName,
+    forgetPeer,
     hasPassphrase,
     listDevices,
+    network,
     onPhone,
     playTestSound,
+    rememberPeer,
     setDevice,
     setDisplayName,
     setHalfDuplex,
@@ -44,6 +47,8 @@
   let listening = $state(false)
   let refused = $state<string | null>(null)
   let editing = $state<number | null>(null)
+  let typedPeer = $state('')
+  let peerProblem = $state<string | null>(null)
 
   const warning = $derived(snapshot && micWarning(snapshot.micAdvice))
   const route = $derived(snapshot && outputLabel(snapshot))
@@ -91,6 +96,22 @@
     editing = channel
   }
 
+  // Typing in a field means the next key isn't meant to be the talk key.
+  function stopListeningInFields(event: FocusEvent) {
+    const target = event.target
+    if (listening && target instanceof HTMLInputElement && target.type !== 'checkbox') {
+      listen(false)
+    }
+  }
+
+  async function addPeer(event: SubmitEvent) {
+    event.preventDefault()
+    peerProblem = await rememberPeer(typedPeer)
+    if (peerProblem === null) {
+      typedPeer = ''
+    }
+  }
+
   async function capture(event: KeyboardEvent) {
     if (!listening) {
       return
@@ -113,7 +134,7 @@
   }
 </script>
 
-<svelte:window onkeydown={capture} />
+<svelte:window onkeydown={capture} onfocusin={stopListeningInFields} />
 
 <header class="top">
   <button class="back" aria-label="Back to the radio" onclick={closeSettings}>
@@ -295,6 +316,45 @@
         </li>
       {/each}
     </ul>
+  </section>
+
+  <section class="panel" aria-labelledby="network-title">
+    <h2 id="network-title">Network</h2>
+    <span class="field" id="peers-title">Manual peers</span>
+    <p class="hint intro">
+      For networks that block discovery, such as guest Wi-Fi. Ask the other person for their
+      address, shown at the top of their Takkie window, or here on a phone.
+    </p>
+    {#if snapshot?.address}
+      <p class="hint own">Your address: <span class="mono">{snapshot.address}</span></p>
+    {/if}
+    {#if network.peers.length > 0}
+      <ul class="peers" aria-labelledby="peers-title">
+        {#each network.peers as addr (addr)}
+          <li>
+            <span class="mono">{addr}</span>
+            <button aria-label="Remove {addr}" onclick={() => forgetPeer(addr)}>Remove</button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <form class="add-peer" onsubmit={addPeer}>
+      <input
+        aria-labelledby="peers-title"
+        aria-invalid={peerProblem !== null}
+        aria-describedby={peerProblem ? 'peer-problem' : undefined}
+        placeholder="192.168.1.50:50211"
+        inputmode="url"
+        autocomplete="off"
+        spellcheck="false"
+        enterkeyhint="done"
+        bind:value={typedPeer}
+      />
+      <button type="submit" disabled={!typedPeer.trim()}>Add peer</button>
+    </form>
+    {#if peerProblem}
+      <p id="peer-problem" class="hint caution" role="alert">{peerProblem}</p>
+    {/if}
   </section>
 
   <EventLog {log} />
@@ -568,6 +628,61 @@
 
   .row-actions button {
     font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .own {
+    margin: 0 0 0.75rem;
+  }
+
+  .peers {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .peers li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 3.5rem;
+    border-top: 1px solid var(--edge);
+    overflow-wrap: anywhere;
+  }
+
+  .peers button {
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .add-peer {
+    display: flex;
+    gap: 0.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--edge);
+  }
+
+  .add-peer input {
+    flex: 1;
+    min-width: 0;
+    min-height: 2.75rem;
+    padding: 0 0.75rem;
+    font: inherit;
+    font-family: var(--font-mono);
+    color: var(--text);
+    background: var(--graphite-900);
+    border: 1px solid var(--line);
+    border-radius: 0.375rem;
+  }
+
+  .add-peer input[aria-invalid='true'] {
+    border-color: var(--caution);
+  }
+
+  .add-peer button {
+    flex: none;
+    min-height: 2.75rem;
     font-weight: 600;
   }
 

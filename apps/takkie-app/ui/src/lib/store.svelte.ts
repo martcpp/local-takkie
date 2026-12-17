@@ -11,6 +11,7 @@ import {
   initial,
   isShortPassphrase,
   micGate,
+  peersFrom,
   savedFrom,
   withAccess,
   withEvent,
@@ -216,6 +217,48 @@ export async function addPeer(address: string): Promise<string | null> {
 
 export const dismissCall = (addr: string) => {
   state = withoutCall(state, addr)
+}
+
+let manualPeers = $state(peersFrom(localStorage.getItem(SAVED.peers)))
+
+/** The addresses kept in Settings, called whenever the radio runs. */
+export const network = {
+  get peers() {
+    return manualPeers
+  },
+}
+
+function keepPeers(peers: string[]) {
+  manualPeers = peers
+  localStorage.setItem(SAVED.peers, JSON.stringify(peers))
+}
+
+/** Keeps a typed address and calls it now if the radio is on. Returns why it was refused, or `null`. */
+export async function rememberPeer(typed: string): Promise<string | null> {
+  let addr: string
+  try {
+    addr = await engine.checkPeer(typed)
+  } catch (problem) {
+    return String(problem)
+  }
+  if (manualPeers.includes(addr)) {
+    return `${addr} is on the list already.`
+  }
+  keepPeers([...manualPeers, addr])
+  // A stopped radio calls it when it starts.
+  if (state.snapshot) {
+    await addPeer(addr)
+  }
+  return null
+}
+
+/** Takes an address off the list and stops calling it. */
+export async function forgetPeer(addr: string) {
+  keepPeers(manualPeers.filter((one) => one !== addr))
+  state = withoutCall(state, addr)
+  if (state.snapshot) {
+    await ask(engine.removePeer(addr))
+  }
 }
 
 export const setTransmitting = (on: boolean) => ask(engine.setTransmitting(on))

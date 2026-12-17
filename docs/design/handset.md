@@ -171,7 +171,16 @@ Sections, each a panel:
   switch to it. The keychain switch waits for #255; until then passphrases
   live in memory only, are never written to the settings file or the log,
   and come back on when the radio is turned off and on again.
-- **Network:** manual peers, a list with Remove and a field with "Add peer".
+- **Network:** manual peers, for networks that block discovery: a list
+  with Remove and a field with "Add peer". Your own address is shown above
+  the list (not in the design), since the phone's header has no room for
+  it. An address that can't be one is refused with a Caution line saying
+  why, and so is one already on the list. The list is kept between runs and
+  called from the start. Adding or removing one while the radio runs
+  applies at once, the same way the main screen's "Add them by address"
+  does. Remove stops calling the address; someone already found stays
+  until they leave. The main screen's add is for this run only and doesn't
+  join the list.
 
 Every choice is kept between runs. A microphone or speaker that won't open
 when the radio starts gives way to the default, with a line in the log,

@@ -28,6 +28,7 @@ import {
   isShortPassphrase,
   outputLabel,
   peerState,
+  peersFrom,
   savedFrom,
   systemDefault,
   twoDigits,
@@ -440,6 +441,7 @@ suite('settings', () => {
       outputDevice: null,
       halfDuplex: null,
       beeps: null,
+      peers: [],
     })
   })
 
@@ -451,6 +453,7 @@ suite('settings', () => {
         [SAVED.outputDevice]: 'Speakers',
         [SAVED.halfDuplex]: 'no',
         [SAVED.beeps]: 'yes',
+        [SAVED.peers]: '["192.168.1.90:50211"]',
       }),
     )
     expect(saved).toEqual({
@@ -459,7 +462,15 @@ suite('settings', () => {
       outputDevice: 'Speakers',
       halfDuplex: false,
       beeps: true,
+      peers: ['192.168.1.90:50211'],
     })
+  })
+
+  test('unreadable manual peers count as none', () => {
+    expect(peersFrom(null)).toEqual([])
+    expect(peersFrom('not json')).toEqual([])
+    expect(peersFrom('{"a":1}')).toEqual([])
+    expect(peersFrom('["10.0.0.7:4000", 7, null]')).toEqual(['10.0.0.7:4000'])
   })
 
   test('the default device is named in the first choice', () => {
