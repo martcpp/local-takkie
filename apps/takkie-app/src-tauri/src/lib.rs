@@ -155,6 +155,11 @@ fn emit_event(app: &AppHandle, view: EventView) {
 /// Doing nothing when it already runs lets the frontend call it freely.
 #[tauri::command(async)]
 fn start_radio(app: AppHandle, saved: Saved) -> Result<(), String> {
+    match mobile::ask_local_network(&app) {
+        Ok(true) => {}
+        Ok(false) => tracing::warn!("local network access refused, so no one can be found"),
+        Err(error) => tracing::warn!("couldn't ask for local network access: {error}"),
+    }
     // Before the engine, so its first mDNS answers aren't dropped.
     match mobile::set_multicast_lock(&app, true) {
         Ok(true) => {}

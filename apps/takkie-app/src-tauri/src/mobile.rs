@@ -112,6 +112,24 @@ pub fn open_settings<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     }
 }
 
+/// Asks for local network access where Android needs it.
+/// Not on the main thread: Kotlin answers there.
+pub fn ask_local_network<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    {
+        #[derive(Deserialize)]
+        struct Answer {
+            granted: bool,
+        }
+        kotlin::<R, Answer>(app, "askLocalNetwork").map(|answer| answer.granted)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(true)
+    }
+}
+
 #[cfg(target_os = "android")]
 struct Multicast<R: Runtime>(tauri::plugin::PluginHandle<R>);
 

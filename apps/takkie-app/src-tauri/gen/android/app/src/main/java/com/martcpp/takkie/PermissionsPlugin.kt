@@ -17,17 +17,23 @@ import app.tauri.plugin.Plugin
 
 private const val MICROPHONE = "microphone"
 private const val NOTIFICATIONS = "notifications"
+private const val LOCAL_NETWORK = "localNetwork"
+private const val ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+private const val ANDROID_17 = 37
 
 // The runtime permissions the radio needs. Called from Rust (mobile.rs).
 @TauriPlugin(
   permissions = [
     Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = MICROPHONE),
     Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = NOTIFICATIONS),
+    Permission(strings = [ACCESS_LOCAL_NETWORK], alias = LOCAL_NETWORK),
   ]
 )
 class PermissionsPlugin(private val activity: Activity) : Plugin(activity) {
   // Before Android 13 notifications need no permission, and asking fails.
   private val asksForNotifications = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+  // From Android 17 the system drops our mDNS and UDP to the LAN until this is granted.
+  private val asksForLocalNetwork = Build.VERSION.SDK_INT >= ANDROID_17
 
   private fun current(): JSObject {
     val notifications =
@@ -56,6 +62,24 @@ class PermissionsPlugin(private val activity: Activity) : Plugin(activity) {
   @PermissionCallback
   private fun asked(invoke: Invoke) {
     invoke.resolve(current())
+  }
+
+  private fun localNetworkAllowed() =
+    !asksForLocalNetwork || getPermissionState(LOCAL_NETWORK) == PermissionState.GRANTED
+
+  // Asked when the radio starts, so people who allowed the microphone before still see it.
+  @Command
+  fun askLocalNetwork(invoke: Invoke) {
+    if (localNetworkAllowed()) {
+      invoke.resolve(JSObject().put("granted", true))
+    } else {
+      requestPermissionForAlias(LOCAL_NETWORK, invoke, "askedLocalNetwork")
+    }
+  }
+
+  @PermissionCallback
+  private fun askedLocalNetwork(invoke: Invoke) {
+    invoke.resolve(JSObject().put("granted", localNetworkAllowed()))
   }
 
   // Where the user can turn a refused permission back on.
