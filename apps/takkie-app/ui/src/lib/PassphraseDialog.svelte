@@ -1,15 +1,15 @@
 <script lang="ts">
-  import { SHORT_PASSPHRASE } from './state'
+  import PassphraseEditor from './PassphraseEditor.svelte'
   import { setPassphrase } from './store.svelte'
 
   let { channel, isPrivate }: { channel: number; isPrivate: boolean } = $props()
 
   let dialog: HTMLDialogElement
-  let passphrase = $state('')
-  const short = $derived(passphrase.length > 0 && [...passphrase].length < SHORT_PASSPHRASE)
+  // A fresh editor each time, so nothing typed before is still in it.
+  let editing = $state(false)
 
   export function open() {
-    passphrase = ''
+    editing = true
     dialog.showModal()
     // An entry for the system back gesture to undo, so it closes the dialog
     // and doesn't leave the app.
@@ -17,15 +17,14 @@
   }
 
   function closed() {
-    passphrase = ''
+    editing = false
     if (history.state?.dialog) {
       history.back()
     }
   }
 
-  function apply(secret: string) {
-    void setPassphrase(secret)
-    passphrase = ''
+  async function makeOpen() {
+    await setPassphrase(channel, '')
     dialog.close()
   }
 </script>
@@ -39,40 +38,25 @@
 />
 
 <dialog bind:this={dialog} aria-labelledby="passphrase-title" onclose={closed}>
-  <form
-    onsubmit={(event) => {
-      event.preventDefault()
-      apply(passphrase)
-    }}
-  >
-    <h2 id="passphrase-title">Passphrase for channel {channel}</h2>
-    <p>
-      Everyone who should hear you sets the same passphrase on this channel. It is never saved.
-    </p>
-    <input
-      type="password"
-      autocomplete="off"
-      maxlength="128"
-      placeholder="A few random words"
-      aria-label="Passphrase"
-      bind:value={passphrase}
-    />
-    <p class="hint" class:warn={short}>
-      {short ? 'Short passphrases are easy to guess. A few words are safer.' : ' '}
-    </p>
-    <div class="actions">
-      {#if isPrivate}
-        <button type="button" onclick={() => apply('')}>Make it open</button>
-      {/if}
-      <button type="button" onclick={() => dialog.close()}>Cancel</button>
-      <button type="submit" class="primary" disabled={passphrase.length === 0}>Set</button>
-    </div>
-  </form>
+  <h2 id="passphrase-title">Passphrase for channel {channel}</h2>
+  <p>
+    Everyone who should hear you sets the same passphrase on this channel. It is kept until Takkie
+    closes, never on disk.
+  </p>
+  {#if editing}
+    <PassphraseEditor {channel} onDone={() => dialog.close()}>
+      {#snippet actions()}
+        {#if isPrivate}
+          <button type="button" onclick={makeOpen}>Make it open</button>
+        {/if}
+      {/snippet}
+    </PassphraseEditor>
+  {/if}
 </dialog>
 
 <style>
   dialog {
-    width: min(24rem, calc(100vw - 2rem));
+    width: min(26rem, calc(100vw - 2rem));
     padding: 1rem;
     border: 1px solid var(--line);
     border-radius: 0.75rem;
@@ -96,37 +80,5 @@
     margin: 0 0 0.75rem;
     color: var(--muted);
     font-size: 0.875rem;
-  }
-
-  input {
-    width: 100%;
-    padding: 0.5rem 0.625rem;
-    font: inherit;
-    color: inherit;
-    background: var(--graphite-800);
-    border: 1px solid var(--line);
-    border-radius: 0.5rem;
-  }
-
-  .hint {
-    min-height: 1.25rem;
-    margin: 0.375rem 0 0.5rem;
-  }
-
-  .hint.warn {
-    color: var(--caution);
-  }
-
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 0.5rem;
-  }
-
-  .primary {
-    background: var(--lcd);
-    border-color: var(--lcd);
-    color: var(--lcd-ink);
   }
 </style>

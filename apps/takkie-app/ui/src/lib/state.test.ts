@@ -10,6 +10,7 @@ import {
   NO_NETWORK,
   PEER_LINES,
   SAVED,
+  SHORT_PASSPHRASE,
   asStrength,
   choices,
   describe,
@@ -24,6 +25,7 @@ import {
   onChannel,
   ordered,
   inputLabel,
+  isShortPassphrase,
   outputLabel,
   peerState,
   savedFrom,
@@ -480,5 +482,19 @@ suite('settings', () => {
       { name: 'Built-in Microphone', missing: false },
       { name: 'Headset Mic', missing: true },
     ])
+  })
+})
+
+suite('passphrases', () => {
+  test('a short passphrase gets a warning and an empty one does not', () => {
+    expect(isShortPassphrase('')).toBe(false)
+    expect(isShortPassphrase('hunter2')).toBe(true)
+    expect(isShortPassphrase('a'.repeat(SHORT_PASSPHRASE - 1))).toBe(true)
+    expect(isShortPassphrase('a'.repeat(SHORT_PASSPHRASE))).toBe(false)
+  })
+
+  test('length counts characters, not code units', () => {
+    expect(isShortPassphrase('\u{1F99C}'.repeat(SHORT_PASSPHRASE - 1))).toBe(true)
+    expect(isShortPassphrase('\u{1F99C}'.repeat(SHORT_PASSPHRASE))).toBe(false)
   })
 })

@@ -7,9 +7,9 @@ import * as engine from './engine'
 import { DEFAULT_TALK_KEY, keyName, talkKeyProblem } from './keys'
 import {
   SAVED,
-  SHORT_PASSPHRASE,
   asStrength,
   initial,
+  isShortPassphrase,
   micGate,
   savedFrom,
   withAccess,
@@ -94,7 +94,13 @@ async function begin(asked: Promise<engine.Access>) {
     if (state.access && micGate(state.access) === 'ready') {
       await engine.startRadio(savedFrom(localStorage))
       await restoreVoice()
-      state = withSnapshot(state, await engine.snapshot(), Date.now())
+      const started = await engine.snapshot()
+      state = withSnapshot(state, started, Date.now())
+      // A restarted radio starts open, so put back the passphrase set earlier.
+      const secret = secrets.get(started.channel)
+      if (secret && !started.private) {
+        await ask(engine.setChannel(started.channel, secret))
+      }
     }
   } catch (problem) {
     state = withProblem(state, String(problem))
@@ -181,15 +187,11 @@ export async function switchChannel(channel: number) {
   await ask(engine.setChannel(channel, secret))
 }
 
-/** Makes the current channel private, or open again with an empty passphrase. */
-export async function setPassphrase(passphrase: string) {
-  const channel = state.snapshot?.channel
-  if (channel === undefined) {
-    return
-  }
+/** Makes `channel` private, or open again with an empty passphrase; it takes effect once tuned in. */
+export async function setPassphrase(channel: number, passphrase: string) {
   if (passphrase) {
     secrets.set(channel, passphrase)
-    if ([...passphrase].length < SHORT_PASSPHRASE) {
+    if (isShortPassphrase(passphrase)) {
       note('That passphrase is short and easy to guess, a few words are safer')
     }
     note(`Channel ${channel} is now private`)
@@ -197,7 +199,9 @@ export async function setPassphrase(passphrase: string) {
     secrets.delete(channel)
     note(`Channel ${channel} is open again`)
   }
-  await ask(engine.setChannel(channel, passphrase))
+  if (channel === state.snapshot?.channel) {
+    await ask(engine.setChannel(channel, passphrase))
+  }
 }
 
 /** Calls a peer at `address`. Returns why it can't be called, or `null`. */
