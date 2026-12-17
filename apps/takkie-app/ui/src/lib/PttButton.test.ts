@@ -8,6 +8,7 @@ import { NO_MIC, OFFLINE } from './state'
 
 const store = vi.hoisted(() => ({
   setTransmitting: vi.fn(async (_on: boolean) => {}),
+  talking: { code: 'Space' },
 }))
 
 vi.mock('./store.svelte', () => store)
@@ -16,6 +17,7 @@ let shown: ReturnType<typeof mount> | undefined
 
 beforeEach(() => {
   store.setTransmitting.mockClear()
+  store.talking.code = 'Space'
 })
 
 afterEach(() => {
@@ -83,6 +85,18 @@ suite('the talk key', () => {
     expect(store.setTransmitting).toHaveBeenLastCalledWith(true)
     expect(read().label).toBe('Transmitting')
     key('Space', 'keyup')
+    expect(store.setTransmitting).toHaveBeenLastCalledWith(false)
+  })
+
+  test('follows the key picked in Settings', () => {
+    store.talking.code = 'F8'
+    const { read } = render(snapshot())
+    expect(read().hint).toBe('Press and hold here, or hold F8')
+    key('Space', 'keydown')
+    expect(store.setTransmitting).not.toHaveBeenCalled()
+    key('F8', 'keydown')
+    expect(store.setTransmitting).toHaveBeenLastCalledWith(true)
+    key('F8', 'keyup')
     expect(store.setTransmitting).toHaveBeenLastCalledWith(false)
   })
 

@@ -50,7 +50,7 @@ A wide key with horizontal ribs and a plate in the middle holding the label.
 
 | State | Look | Label | Under it |
 |---|---|---|---|
-| Resting | Graphite 700 ribs, Text label | HOLD TO TALK | "Press and hold here, or hold Space" (phone: "Press and hold") |
+| Resting | Graphite 700 ribs, Text label | HOLD TO TALK | "Press and hold here, or hold Space", or the key picked in Settings (phone: "Press and hold") |
 | Held | Signal, darker orange ribs, near-black label | TRANSMITTING | "Speaker muted while you talk" when half-duplex is on |
 | Latched | Same as held | ON AIR | "Click the headset button to stop". Talking started with the headset button, which stops on its next click or after 30 s of silence |
 | Blocked | Resting look, dimmed | HOLD TO TALK | Why: no microphone, no network |
@@ -140,19 +140,39 @@ talks. Off, both are Line grey.
 A back arrow, TAKKIE SETTINGS, and "Changes are saved as you make them".
 Sections, each a panel:
 
-- **Station:** display name.
+- **Station:** display name. It applies when you leave the field; left
+  empty, the computer's or phone's own name is used.
 - **Audio:** microphone and speaker pickers, the microphone's level, "Play
-  test sound", and half-duplex.
+  test sound", and half-duplex. The speaker has a level too, so the test
+  sound shows. On the phone there are no pickers: sound goes where the
+  phone sends it, and the section says where that is now.
 - **Sound** (not in the design): beeps, noise removal, even volume,
   clarity, room echo guard; on the phone the headset button and keeping the
   screen on.
 - **Push to talk** (desktop only): the talk key with "Change key", and "Also
-  work when Takkie is in the background".
+  work when Takkie is in the background". "Change key" takes the next key
+  pressed, one key on its own, and Escape keeps the old one. It refuses keys
+  the app or system needs, and says why: Shift, Ctrl, Alt and the Windows
+  or Command key, Caps Lock, Escape, Tab, Enter, the number keys (channels),
+  the arrows, Home and End, Print Screen and the menu key.
+  In the background the key is a global shortcut: while Takkie runs, no
+  other app gets it. So it has to be one nobody types with: F1 to F24 but
+  not F12 (Windows keeps F12 for debuggers), Insert, Pause or Scroll Lock.
+  A Mac keyboard has no Pause or Scroll Lock, and its F keys may need Fn.
+  If another app already has the key, a Caution line says so and the choice
+  stays, so picking another key fixes it. On Wayland apps can't listen for
+  keys in the background: the box is greyed out with that sentence, and the
+  key still works while Takkie's window is in front.
 - **Channel passphrases:** a row per channel: Open with "Set passphrase", or
   "Passphrase set" with Change and Remove. Setting one opens the row: field,
   Show, Save, and a Caution line when it is short. The keychain switch waits
   for #255; until then passphrases live in memory only.
 - **Network:** manual peers, a list with Remove and a field with "Add peer".
+
+Every choice is kept between runs. A microphone or speaker that won't open
+when the radio starts gives way to the default, with a line in the log,
+which shows at the bottom of Settings too. Settings is its own page in the
+window's history, so the phone's back gesture returns to the radio.
 
 Passphrases can also be set from the main screen: the OPEN or LOCKED tag on
 the display opens the same editor for the current channel.
@@ -167,7 +187,14 @@ settings button), display (tags stacked on the right), the keys in two rows
 of five, ON CHANNEL, and the talk key at the bottom within reach of a thumb.
 
 Not in the design, below the people list: Other channels, "Add them by
-address", and the log.
+address", and the log. MIC, SPEAKER, VOLUME and Mute come last, under the
+talk key, when you scroll to the end.
+
+With large text the display tags, the channel keys and the people rows wrap
+instead of running off the side. The channel number keeps its size.
+
+Landscape and tablets: 48rem (768 points) wide or more gets the desktop
+layout. A screen under 30rem (480 points) tall gets a short talk key.
 
 ### 4. Terminal app
 

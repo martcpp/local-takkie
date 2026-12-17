@@ -9,7 +9,9 @@ import {
   NO_MIC,
   NO_NETWORK,
   PEER_LINES,
+  SAVED,
   asStrength,
+  choices,
   describe,
   display,
   initial,
@@ -24,6 +26,8 @@ import {
   inputLabel,
   outputLabel,
   peerState,
+  savedFrom,
+  systemDefault,
   twoDigits,
   withAccess,
   withCall,
@@ -419,5 +423,62 @@ suite('voice processing', () => {
     expect(micWarning('fine')).toBeNull()
     expect(micWarning('clipping')).toContain('move back')
     expect(micWarning('quiet')).toContain('move closer')
+  })
+})
+
+suite('settings', () => {
+  const storage = (kept: Record<string, string>) => ({
+    getItem: (key: string) => kept[key] ?? null,
+  })
+
+  test('nothing kept starts the radio with its defaults', () => {
+    expect(savedFrom(storage({}))).toEqual({
+      name: null,
+      inputDevice: null,
+      outputDevice: null,
+      halfDuplex: null,
+      beeps: null,
+    })
+  })
+
+  test('what was kept is read back', () => {
+    const saved = savedFrom(
+      storage({
+        [SAVED.name]: 'studio-pc',
+        [SAVED.inputDevice]: 'Headset Mic',
+        [SAVED.outputDevice]: 'Speakers',
+        [SAVED.halfDuplex]: 'no',
+        [SAVED.beeps]: 'yes',
+      }),
+    )
+    expect(saved).toEqual({
+      name: 'studio-pc',
+      inputDevice: 'Headset Mic',
+      outputDevice: 'Speakers',
+      halfDuplex: false,
+      beeps: true,
+    })
+  })
+
+  test('the default device is named in the first choice', () => {
+    expect(systemDefault([])).toBe('System default')
+    expect(
+      systemDefault([
+        { name: 'Webcam', isDefault: false },
+        { name: 'Built-in Microphone', isDefault: true },
+      ]),
+    ).toBe('System default (Built-in Microphone)')
+  })
+
+  test('a chosen device that is gone stays in the picker, marked', () => {
+    const devices = [{ name: 'Built-in Microphone', isDefault: true }]
+    expect(choices(devices, null)).toEqual([{ name: 'Built-in Microphone', missing: false }])
+    expect(choices(devices, 'Built-in Microphone')).toEqual([
+      { name: 'Built-in Microphone', missing: false },
+    ])
+    expect(choices(devices, 'Headset Mic')).toEqual([
+      { name: 'Built-in Microphone', missing: false },
+      { name: 'Headset Mic', missing: true },
+    ])
   })
 })

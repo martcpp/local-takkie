@@ -18,7 +18,7 @@
 <section class="gate" aria-labelledby="gate-title">
   <h2 id="gate-title">Allow the microphone</h2>
   <p>
-    local-takkie needs the microphone so others can hear you. Your voice goes only to the people
+    Takkie needs the microphone so others can hear you. Your voice goes only to the people
     on your channel, on this network. Nothing is recorded.
   </p>
   {#if gate === 'settings'}

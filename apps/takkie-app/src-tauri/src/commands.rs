@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 use takkie_core::{ChannelId, Passphrase};
-use takkie_engine::{Engine, EngineConfig, EngineEvent, EngineStats, Strength};
+use takkie_engine::{Direction, Engine, EngineConfig, EngineEvent, EngineStats, Strength};
 use tauri::{AppHandle, State};
 
 use crate::address::peer_address;
@@ -17,9 +17,10 @@ use crate::view::{DevicesView, Running, SnapshotView, peer_id};
 pub struct Radio {
     engine: Mutex<Result<Engine, String>>,
     running: Arc<Mutex<Running>>,
-    // Two things can ask to talk. The radio transmits while either does.
+    // Three things can ask to talk. The radio transmits while any does.
     screen_talks: AtomicBool,
     headset_talks: AtomicBool,
+    shortcut_talks: AtomicBool,
 }
 
 impl Radio {
@@ -30,6 +31,7 @@ impl Radio {
             running: Arc::default(),
             screen_talks: AtomicBool::new(false),
             headset_talks: AtomicBool::new(false),
+            shortcut_talks: AtomicBool::new(false),
         }
     }
 
@@ -45,6 +47,12 @@ impl Radio {
         self.talk()
     }
 
+    /// The talk key was pressed or let go while another app was in front.
+    pub fn talk_from_shortcut(&self, on: bool) -> Result<(), String> {
+        self.shortcut_talks.store(on, Relaxed);
+        self.talk()
+    }
+
     /// Whether the headset button is what keeps us talking.
     pub fn headset_talks(&self) -> bool {
         self.headset_talks.load(Relaxed)
@@ -56,7 +64,9 @@ impl Radio {
     }
 
     fn talk(&self) -> Result<(), String> {
-        let on = self.screen_talks.load(Relaxed) || self.headset_talks.load(Relaxed);
+        let on = self.screen_talks.load(Relaxed)
+            || self.headset_talks.load(Relaxed)
+            || self.shortcut_talks.load(Relaxed);
         self.with(|engine| engine.set_transmitting(on))
     }
 
@@ -76,11 +86,10 @@ impl Radio {
             return Ok(false);
         }
         let noting = Arc::clone(&self.running);
-        let name = config.display_name.clone();
         let started = match Engine::start(config) {
             Ok((engine, events)) => {
                 if let Ok(mut running) = self.running.lock() {
-                    running.note_station(&name, engine.port());
+                    running.note_port(engine.port());
                 }
                 let forwarding = std::thread::Builder::new()
                     .name("takkie-app-events".into())
@@ -112,6 +121,7 @@ impl Radio {
     pub fn stop(&self, why: &str) {
         self.screen_talks.store(false, Relaxed);
         self.headset_talks.store(false, Relaxed);
+        self.shortcut_talks.store(false, Relaxed);
         if let Ok(mut engine) = self.engine.lock() {
             *engine = Err(why.to_owned());
         }
@@ -297,6 +307,61 @@ pub fn set_mute_nearby(radio: State<'_, Radio>, on: bool) -> Result<(), String> 
     radio.with(|engine| engine.set_mute_nearby(on))
 }
 
+#[tauri::command]
+pub fn set_half_duplex(radio: State<'_, Radio>, on: bool) -> Result<(), String> {
+    radio.with(|engine| engine.set_half_duplex(on))
+}
+
+#[tauri::command]
+pub fn play_test_sound(radio: State<'_, Radio>) -> Result<(), String> {
+    radio.with(Engine::play_test_sound)
+}
+
+/// Renames us at once. A blank name goes back to this device's own.
+#[tauri::command]
+pub fn set_display_name(radio: State<'_, Radio>, name: &str) -> Result<(), String> {
+    let name = crate::station_name(Some(name));
+    radio.with(|engine| engine.set_display_name(&name))?;
+    Ok(())
+}
+
+/// The name we go by when none is typed.
+#[tauri::command(async)]
+pub fn default_name() -> String {
+    crate::device_name()
+}
+
+fn direction(name: &str) -> Result<Direction, String> {
+    match name {
+        "input" => Ok(Direction::Input),
+        "output" => Ok(Direction::Output),
+        _ => Err(format!("{name:?} isn't input or output")),
+    }
+}
+
+/// Moves the microphone or speaker to `name`, or to the system default with `None`.
+#[tauri::command]
+pub fn set_device(
+    radio: State<'_, Radio>,
+    direction: &str,
+    name: Option<String>,
+) -> Result<(), String> {
+    let direction = self::direction(direction)?;
+    radio.with(|engine| engine.set_device(direction, name.as_deref()))
+}
+
+/// Talks while `key` is held in any app, or only in our window with `None`.
+#[tauri::command(async)]
+pub fn set_talk_shortcut(app: AppHandle, key: Option<String>) -> Result<(), String> {
+    crate::shortcut::set(&app, key.as_deref())
+}
+
+/// Why the talk key can't work while another app is in front, if it can't.
+#[tauri::command]
+pub fn talk_shortcut_limit() -> Option<&'static str> {
+    crate::shortcut::limit()
+}
+
 #[tauri::command(async)]
 pub fn list_devices() -> Result<DevicesView, String> {
     let devices = Engine::list_devices().map_err(|error| error.to_string())?;
@@ -323,6 +388,14 @@ mod tests {
     }
 
     #[test]
+    fn a_direction_is_input_or_output() {
+        assert_eq!(direction("input"), Ok(Direction::Input));
+        assert_eq!(direction("output"), Ok(Direction::Output));
+        assert!(direction("Input").is_err());
+        assert!(direction("").is_err());
+    }
+
+    #[test]
     fn a_stopped_radio_says_why_instead_of_acting() {
         let radio = Radio::new();
         assert_eq!(
@@ -341,11 +414,14 @@ mod tests {
         assert!(!radio.is_running());
         assert!(radio.talk_from_headset(true).is_err());
         assert!(radio.headset_talks.load(Relaxed));
+        assert!(radio.talk_from_shortcut(true).is_err());
+        assert!(radio.shortcut_talks.load(Relaxed));
         radio.stop("the app is closing");
         assert!(
             !radio.headset_talks.load(Relaxed),
             "stopping lets go of the button"
         );
+        assert!(!radio.shortcut_talks.load(Relaxed), "and of the key");
         let asked = radio.with(|engine| engine.set_muted(true));
         assert_eq!(
             asked,

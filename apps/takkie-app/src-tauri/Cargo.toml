@@ -24,6 +24,10 @@ tauri = { version = "2.12", features = [] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
+# Phones have no keyboard to listen to in the background.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-global-shortcut = "2.4"
+
 [dev-dependencies]
 serde_json = "1"
 

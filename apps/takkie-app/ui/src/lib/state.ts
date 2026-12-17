@@ -1,7 +1,17 @@
 // What the screens show, and how engine messages change it. Plain functions
 // with no Svelte or Tauri in them, so they can be tested by themselves.
 
-import type { Access, EngineEvent, MicAdvice, Peer, Route, Snapshot, Strength } from './engine'
+import type {
+  Access,
+  Device,
+  EngineEvent,
+  MicAdvice,
+  Peer,
+  Route,
+  Saved,
+  Snapshot,
+  Strength,
+} from './engine'
 
 export type LogLine = { at: number; text: string }
 
@@ -340,4 +350,41 @@ export function ordered(peers: Peer[], channel: number): Peer[] {
       a.id.localeCompare(b.id)
     )
   })
+}
+
+/** Where Settings keeps each choice in local storage. */
+export const SAVED = {
+  name: 'display-name',
+  inputDevice: 'input-device',
+  outputDevice: 'output-device',
+  halfDuplex: 'half-duplex',
+  beeps: 'beeps',
+} as const
+
+const readYesNo = (stored: string | null) => (stored === null ? null : stored === 'yes')
+
+/** What the radio starts with: the choices Settings kept. */
+export function savedFrom(storage: Pick<Storage, 'getItem'>): Saved {
+  return {
+    name: storage.getItem(SAVED.name),
+    inputDevice: storage.getItem(SAVED.inputDevice),
+    outputDevice: storage.getItem(SAVED.outputDevice),
+    halfDuplex: readYesNo(storage.getItem(SAVED.halfDuplex)),
+    beeps: readYesNo(storage.getItem(SAVED.beeps)),
+  }
+}
+
+/** The first choice in a device picker. */
+export function systemDefault(devices: Device[]): string {
+  const named = devices.find((device) => device.isDefault)
+  return named ? `System default (${named.name})` : 'System default'
+}
+
+export type Choice = { name: string; missing: boolean }
+
+/** A picker's devices. A chosen one that is unplugged stays, marked as such. */
+export function choices(devices: Device[], chosen: string | null): Choice[] {
+  const listed = devices.map(({ name }) => ({ name, missing: false }))
+  const gone = chosen !== null && !devices.some(({ name }) => name === chosen)
+  return gone ? [...listed, { name: chosen, missing: true }] : listed
 }

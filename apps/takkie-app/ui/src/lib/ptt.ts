@@ -1,4 +1,4 @@
-// When the SPACE key means "talk". Kept apart from the button so it can be
+// When the talk key means "talk". Kept apart from the button so it can be
 // tested without a browser.
 
 import type { Snapshot } from './engine'
@@ -6,11 +6,11 @@ import { forRadio, type KeyTarget } from './keys'
 import { NO_MIC, OFFLINE } from './state'
 
 /**
- * SPACE talks anywhere in the window, except while typing or with a dialog
- * open. That includes when a button has focus: Enter still presses it.
+ * The talk key talks anywhere in the window, except while typing or with a
+ * dialog open. That includes when a button has focus: Enter still presses it.
  */
-export function spaceTalks(code: string, target: KeyTarget | null): boolean {
-  return code === 'Space' && forRadio(target)
+export function keyTalks(code: string, talkKey: string, target: KeyTarget | null): boolean {
+  return code === talkKey && forRadio(target)
 }
 
 /** How long the phone buzzes when talking starts and stops, in ms. */

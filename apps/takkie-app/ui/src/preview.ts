@@ -1,5 +1,6 @@
-// Dev only: `npm run dev`, then /preview.html?scene=rx. The real screens on a
-// pretend engine, to look at them without Rust, a microphone or a network.
+// Dev only: `npm run dev`, then /preview.html?scene=rx, with #settings for
+// Settings. The real screens on a pretend engine, to look at them without
+// Rust, a microphone or a network.
 
 import { emit } from '@tauri-apps/api/event'
 import { mockIPC } from '@tauri-apps/api/mocks'
@@ -68,10 +69,15 @@ const scenes: Record<string, Partial<Snapshot>> = {
   room: { peers: everyone.map((one) => (one.id === 'b2' ? { ...one, nearby: true } : one)) },
   muted: { peers: everyone.map((one) => (one.id === 'b2' ? { ...one, muted: true } : one)) },
   empty: { channel: 3, private: false },
+  wayland: {},
 }
 
 const scene = new URLSearchParams(location.search).get('scene') ?? 'rx'
+// The microphone question, before any snapshot: ?scene=ask or ?scene=refused.
+const microphone = scene === 'ask' ? 'prompt' : scene === 'refused' ? 'denied' : 'granted'
+let live = microphone === 'granted'
 let now: Snapshot = { ...base, ...scenes[scene] }
+let testTone = 0
 
 function change(next: Partial<Snapshot>) {
   now = { ...now, ...next }
@@ -81,13 +87,34 @@ type Args = Record<string, unknown>
 
 const commands: Record<string, (args: Args) => unknown> = {
   'plugin:app|version': () => '0.2.0-preview',
-  permissions: () => ({ microphone: 'granted', notifications: 'granted' }),
+  start_radio: () => {
+    live = true
+  },
+  permissions: () => ({ microphone, notifications: 'granted' }),
   request_permissions: () => ({ microphone: 'granted', notifications: 'granted' }),
   snapshot: () => now,
   list_devices: () => ({
-    inputs: [{ name: 'Built-in Microphone', isDefault: true }],
-    outputs: [{ name: 'Built-in Speakers', isDefault: true }],
+    inputs: [
+      { name: 'Built-in Microphone', isDefault: true },
+      { name: 'USB Headset Microphone', isDefault: false },
+    ],
+    outputs: [
+      { name: 'Built-in Speakers', isDefault: true },
+      { name: 'USB Headset', isDefault: false },
+    ],
   }),
+  default_name: () => 'studio-pc',
+  set_display_name: ({ name }) => change({ name: String(name).trim() || 'studio-pc' }),
+  set_device: ({ direction, name }) =>
+    change(
+      direction === 'input'
+        ? { inputDevice: String(name ?? 'Built-in Microphone') }
+        : { outputDevice: String(name ?? 'Built-in Speakers') },
+    ),
+  set_half_duplex: ({ on }) => change({ halfDuplex: Boolean(on) }),
+  play_test_sound: () => {
+    testTone = 4
+  },
   set_transmitting: ({ on }) => change({ transmitting: Boolean(on) }),
   set_channel: ({ channel, passphrase }) =>
     change({ channel: Number(channel), private: Boolean(passphrase) }),
@@ -101,6 +128,14 @@ const commands: Record<string, (args: Args) => unknown> = {
   add_peer: ({ address }) => String(address).trim(),
   set_peer_muted: ({ peer: id, muted }) =>
     change({ peers: now.peers.map((one) => (one.id === id ? { ...one, muted: Boolean(muted) } : one)) }),
+  talk_shortcut_limit: () =>
+    scene === 'wayland' ? 'Wayland doesn’t let apps listen for keys in the background.' : null,
+  // Pause stands for a key another app already has.
+  set_talk_shortcut: ({ key }) => {
+    if (key === 'Pause') {
+      throw 'HotKey already registered'
+    }
+  },
 }
 
 mockIPC(
@@ -113,9 +148,19 @@ mockIPC(
 
 let tick = 0
 setInterval(() => {
+  if (!live) {
+    return
+  }
   tick += 1
   const voice = now.transmitting ? 0.25 + 0.2 * Math.abs(Math.sin(tick / 3)) : 0.002
-  void emit('engine-snapshot', { ...now, mic: { rms: voice / 3, peak: voice } })
+  const heard = now.peers.some((one) => one.talking && one.channel === now.channel)
+  const played = testTone > 0 ? 0.5 : heard ? 0.15 + 0.1 * Math.abs(Math.cos(tick / 2)) : 0
+  testTone = Math.max(0, testTone - 1)
+  void emit('engine-snapshot', {
+    ...now,
+    mic: { rms: voice / 3, peak: voice },
+    speaker: { rms: played / 3, peak: played },
+  })
 }, 100)
 
 void import('./main')

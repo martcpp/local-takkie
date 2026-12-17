@@ -4,14 +4,16 @@ mod address;
 mod commands;
 mod headset;
 mod mobile;
+mod shortcut;
 mod view;
 
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use takkie_engine::EngineConfig;
+use serde::Deserialize;
 use takkie_engine::net::address::local_networks;
+use takkie_engine::{EngineConfig, EngineEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 use tracing_subscriber::EnvFilter;
 
@@ -65,7 +67,7 @@ fn publish_snapshots(app: AppHandle) {
 
 /// The name peers see until the user picks one: the computer's name, or
 /// on a phone, where that is just `localhost`, what the maker calls it.
-fn device_name() -> String {
+pub(crate) fn device_name() -> String {
     usable(&gethostname::gethostname().to_string_lossy())
         .or_else(phone_name)
         .unwrap_or_else(|| "takkie".to_owned())
@@ -96,14 +98,63 @@ fn phone_name() -> Option<String> {
     None
 }
 
+/// The name typed in Settings, or this device's own when it is blank.
+pub(crate) fn station_name(typed: Option<&str>) -> String {
+    typed
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map_or_else(device_name, str::to_owned)
+}
+
+/// What the frontend remembers from Settings. Anything left out is the default.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Saved {
+    name: Option<String>,
+    input_device: Option<String>,
+    output_device: Option<String>,
+    half_duplex: Option<bool>,
+    beeps: Option<bool>,
+}
+
+impl Saved {
+    fn config(&self, with_devices: bool) -> EngineConfig {
+        let defaults = EngineConfig::default();
+        EngineConfig {
+            display_name: station_name(self.name.as_deref()),
+            input_device: self.input_device.clone().filter(|_| with_devices),
+            output_device: self.output_device.clone().filter(|_| with_devices),
+            half_duplex: self.half_duplex.unwrap_or(defaults.half_duplex),
+            beeps: self.beeps.unwrap_or(defaults.beeps),
+            ..defaults
+        }
+    }
+
+    fn names_a_device(&self) -> bool {
+        self.input_device.is_some() || self.output_device.is_some()
+    }
+}
+
+/// Hands each engine event to the frontend.
+fn forward(app: AppHandle) -> impl Fn(EngineEvent) + Send + 'static {
+    move |event| {
+        tracing::debug!(?event, "engine event");
+        if let Some(view) = EventView::at(&event, Instant::now()) {
+            emit_event(&app, view);
+        }
+    }
+}
+
+fn emit_event(app: &AppHandle, view: EventView) {
+    if let Err(error) = app.emit(ENGINE_EVENT, view) {
+        tracing::debug!("event not sent: {error}");
+    }
+}
+
 /// Starts the engine, once the frontend knows the microphone is allowed.
 /// Doing nothing when it already runs lets the frontend call it freely.
 #[tauri::command(async)]
-fn start_radio(app: AppHandle) -> Result<(), String> {
-    let config = EngineConfig {
-        display_name: device_name(),
-        ..EngineConfig::default()
-    };
+fn start_radio(app: AppHandle, saved: Saved) -> Result<(), String> {
     match mobile::ask_local_network(&app) {
         Ok(true) => {}
         Ok(false) => tracing::warn!("local network access refused, so no one can be found"),
@@ -115,17 +166,23 @@ fn start_radio(app: AppHandle) -> Result<(), String> {
         Ok(false) => tracing::warn!("the Wi-Fi multicast lock wasn't taken; discovery may be slow"),
         Err(error) => tracing::warn!("no Wi-Fi multicast lock: {error}"),
     }
-    let events = app.clone();
-    let started = app.state::<Radio>().start(config, move |event| {
-        tracing::debug!(?event, "engine event");
-        let Some(view) = EventView::at(&event, Instant::now()) else {
-            return;
-        };
-        if let Err(error) = events.emit(ENGINE_EVENT, view) {
-            tracing::debug!("event not sent: {error}");
+    let radio = app.state::<Radio>();
+    let mut started = radio.start(saved.config(true), forward(app.clone()));
+    // An unplugged headset shouldn't keep the radio off.
+    if started.is_err() && saved.names_a_device() {
+        tracing::warn!("the chosen devices didn't open; trying the defaults");
+        started = radio.start(saved.config(false), forward(app.clone()));
+        if started.is_ok() {
+            let text = "The microphone or speaker chosen in Settings didn't open, so the defaults are used";
+            emit_event(
+                &app,
+                EventView::Warning {
+                    text: text.to_owned(),
+                },
+            );
         }
-    })?;
-    if started {
+    }
+    if started? {
         if let Err(error) = mobile::set_service(&app, true) {
             tracing::warn!("no foreground service, so the radio stops with the screen: {error}");
         }
@@ -246,9 +303,7 @@ fn stop_when_quiet(app: AppHandle) {
                             headset::QUIET_LIMIT.as_secs()
                         ),
                     };
-                    if let Err(error) = app.emit(ENGINE_EVENT, stopped) {
-                        tracing::debug!("event not sent: {error}");
-                    }
+                    emit_event(&app, stopped);
                     return;
                 }
             }
@@ -319,7 +374,10 @@ pub fn run() -> tauri::Result<()> {
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )
         .try_init();
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder.plugin(shortcut::plugin());
+    let app = builder
         .plugin(mobile::permissions())
         .plugin(mobile::multicast())
         .plugin(mobile::service())
@@ -352,6 +410,13 @@ pub fn run() -> tauri::Result<()> {
             commands::set_clarity,
             commands::set_mute_nearby,
             commands::list_devices,
+            commands::set_display_name,
+            commands::default_name,
+            commands::set_device,
+            commands::set_half_duplex,
+            commands::play_test_sound,
+            commands::set_talk_shortcut,
+            commands::talk_shortcut_limit,
         ])
         .build(tauri::generate_context!())?;
     app.run(|app, event| {
@@ -399,5 +464,37 @@ mod tests {
     #[test]
     fn there_is_always_a_name() {
         assert!(!device_name().is_empty());
+        assert_eq!(station_name(None), device_name());
+        assert_eq!(station_name(Some("  ")), device_name());
+        assert_eq!(station_name(Some(" studio-pc ")), "studio-pc");
+    }
+
+    #[test]
+    fn saved_settings_start_the_engine_and_the_devices_can_be_left_out() {
+        let saved: Saved = serde_json::from_value(serde_json::json!({
+            "name": "studio-pc",
+            "inputDevice": "Headset",
+            "halfDuplex": false,
+            "beeps": true,
+        }))
+        .unwrap();
+        assert!(saved.names_a_device());
+        let config = saved.config(true);
+        assert_eq!(config.display_name, "studio-pc");
+        assert_eq!(config.input_device.as_deref(), Some("Headset"));
+        assert_eq!(config.output_device, None);
+        assert!(!config.half_duplex);
+        assert!(config.beeps);
+        let fallback = saved.config(false);
+        assert_eq!(fallback.input_device, None);
+        assert_eq!(fallback.display_name, "studio-pc");
+
+        let nothing: Saved = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert!(!nothing.names_a_device());
+        let config = nothing.config(true);
+        let defaults = EngineConfig::default();
+        assert_eq!(config.display_name, device_name());
+        assert_eq!(config.half_duplex, defaults.half_duplex);
+        assert_eq!(config.beeps, defaults.beeps);
     }
 }

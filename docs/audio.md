@@ -26,7 +26,8 @@ Stages 2, 4 and 5 only run on frames that are sent. While you aren't
 talking, the microphone only feeds the meter, which costs almost nothing.
 
 Change the settings with `N`, `L` and `C` in the terminal app, or the three
-buttons under Sound in the desktop and phone app. They are remembered.
+buttons under Sound in the desktop and phone app's Settings. They are
+remembered.
 
 ### Microphone warnings
 

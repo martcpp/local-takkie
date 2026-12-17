@@ -20,6 +20,7 @@ pub const HELLO_EVERY: Duration = Duration::from_secs(2);
 
 /// The running Hello thread. Dropping it sends Bye and stops the thread.
 pub struct HelloThread {
+    name: Arc<ArcSwap<String>>,
     stop: Option<Sender<()>>,
     handle: Option<JoinHandle<()>>,
 }
@@ -38,7 +39,8 @@ impl HelloThread {
         known: Arc<ArcSwap<Vec<Peer>>>,
         static_peers: Arc<ArcSwap<Vec<SocketAddr>>>,
     ) -> io::Result<Self> {
-        let name = name.trim().to_string();
+        let name = Arc::new(ArcSwap::from_pointee(name.trim().to_string()));
+        let saying = Arc::clone(&name);
         let (stop, stopped) = bounded::<()>(0);
         let handle = thread::Builder::new()
             .name("takkie-hello".into())
@@ -59,7 +61,7 @@ impl HelloThread {
                     }
                 };
                 loop {
-                    everyone(PacketKind::Hello, name.as_bytes());
+                    everyone(PacketKind::Hello, saying.load().as_bytes());
                     if stopped.recv_timeout(every) != Err(RecvTimeoutError::Timeout) {
                         break;
                     }
@@ -67,9 +69,15 @@ impl HelloThread {
                 everyone(PacketKind::Bye, &[]);
             })?;
         Ok(Self {
+            name,
             stop: Some(stop),
             handle: Some(handle),
         })
+    }
+
+    /// Sends `name` from the next Hello on.
+    pub fn set_name(&self, name: &str) {
+        self.name.store(Arc::new(name.trim().to_string()));
     }
 }
 
@@ -163,6 +171,26 @@ mod tests {
             last = Some(packet);
         }
         assert_eq!(last, Some((PacketKind::Bye, Vec::new())));
+    }
+
+    #[test]
+    fn a_new_name_goes_out_with_the_next_hello() {
+        let network = MemoryNetwork::new();
+        let them = network.bind(0);
+        let hello = HelloThread::spawn(
+            sender(&network),
+            "Kitchen",
+            Duration::from_millis(30),
+            known(&[(them.local_addr(), 3)]),
+            Arc::default(),
+        )
+        .unwrap();
+        assert_eq!(next(&them), Some((PacketKind::Hello, b"Kitchen".to_vec())));
+        hello.set_name(" Pantry ");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while next(&them) != Some((PacketKind::Hello, b"Pantry".to_vec())) {
+            assert!(Instant::now() < deadline, "the new name never went out");
+        }
     }
 
     #[test]

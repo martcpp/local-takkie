@@ -27,7 +27,7 @@ use crate::audio::voice::{NoiseSuppression, VoiceControls};
 use crate::net::discovery::{Announcement, Browser, Discovery, DiscoveryError};
 use crate::net::hello::{HELLO_EVERY, HelloThread};
 use crate::net::peers::{PEER_TIMEOUT, PeerOutputs, PeerThread, Peers};
-use crate::net::rx::{RxCounters, RxOutputs, RxThread};
+use crate::net::rx::{MAX_NAME, RxCounters, RxOutputs, RxThread};
 use crate::net::send::{PacketSender, SendCounters, SendThread};
 use crate::net::{Transport, UdpTransport};
 use crate::threads::{STOP_WITHIN, join_within};
@@ -58,7 +58,7 @@ const TALK_CHECK_EVERY: Duration = Duration::from_millis(50);
 /// How to start an [`Engine`].
 #[derive(Clone, Debug)]
 pub struct EngineConfig {
-    /// The name peers see.
+    /// The name peers see, cut to 64 characters.
     pub display_name: String,
     /// UDP port; 0 lets the OS pick one.
     pub port: u16,
@@ -238,6 +238,8 @@ pub struct EngineStats {
 pub struct EngineSnapshot {
     /// Our id.
     pub id: PeerId,
+    /// The name peers see.
+    pub name: String,
     /// Our channel.
     pub channel: ChannelId,
     /// The channel has a passphrase.
@@ -276,7 +278,14 @@ pub struct EngineSnapshot {
 
 enum Command {
     SetChannel(ChannelId, Option<Passphrase>),
+    SetName(String),
+    SetDevice(Direction, Option<String>),
     ReopenAudio,
+}
+
+// Peers keep 64 characters, and a name too big for a datagram would stop Hello.
+fn station_name(name: &str) -> String {
+    name.trim().chars().take(MAX_NAME).collect()
 }
 
 fn derive(
@@ -348,6 +357,7 @@ impl Shared {
 pub struct Engine {
     id: PeerId,
     port: u16,
+    name: ArcSwap<String>,
     shared: Shared,
     hello: Option<HelloThread>,
     commands: Option<Sender<Command>>,
@@ -385,6 +395,7 @@ impl Engine {
         tuning: Tuning,
     ) -> Result<(Self, Receiver<EngineEvent>), EngineError> {
         let id = new_id()?;
+        let name = station_name(&config.display_name);
         let key = Arc::new(ArcSwapOption::new(derive(
             config.passphrase.as_ref(),
             config.channel,
@@ -481,7 +492,7 @@ impl Engine {
         let mdns = if mdns {
             let discovery = Discovery::start(&Announcement {
                 id,
-                name: config.display_name.clone(),
+                name: name.clone(),
                 channel: config.channel,
                 port,
             })?;
@@ -505,7 +516,7 @@ impl Engine {
             .map_err(EngineError::Thread)?;
         let hello = HelloThread::spawn(
             sender,
-            &config.display_name,
+            &name,
             tuning.hello_every,
             Arc::clone(&shared.peers),
             Arc::clone(&shared.static_peers),
@@ -516,6 +527,7 @@ impl Engine {
         let engine = Self {
             id,
             port,
+            name: ArcSwap::from_pointee(name),
             shared,
             hello: Some(hello),
             commands: Some(commands),
@@ -565,17 +577,42 @@ impl Engine {
     /// Moves to `channel`, private if `passphrase` is given and open if
     /// not. The same channel with another passphrase is fine too.
     pub fn set_channel(&self, channel: ChannelId, passphrase: Option<Passphrase>) {
-        if let Some(commands) = &self.commands {
-            let _ = commands.send(Command::SetChannel(channel, passphrase));
-        }
+        self.command(Command::SetChannel(channel, passphrase));
     }
 
     /// Closes and reopens the microphone and speaker on the system's
     /// current defaults. Call it when sound should move, for example after
     /// a headset is plugged in on a phone.
     pub fn reopen_audio(&self) {
+        self.command(Command::ReopenAudio);
+    }
+
+    /// Changes the name peers see: the next Hello carries it and mDNS
+    /// announces it again. Returns `false`, changing nothing, if it is blank.
+    /// Past 64 characters it is cut short, as peers would cut it anyway.
+    pub fn set_display_name(&self, name: &str) -> bool {
+        let name = station_name(name);
+        if name.is_empty() {
+            return false;
+        }
+        if let Some(hello) = &self.hello {
+            hello.set_name(&name);
+        }
+        self.name.store(Arc::new(name.clone()));
+        self.command(Command::SetName(name));
+        true
+    }
+
+    /// Moves the microphone or the speaker to the device called `name`, or
+    /// back to following the system default with `None`. A name that isn't
+    /// there falls back to the default, with a [`EngineEvent::Warning`].
+    pub fn set_device(&self, direction: Direction, name: Option<&str>) {
+        self.command(Command::SetDevice(direction, name.map(str::to_owned)));
+    }
+
+    fn command(&self, command: Command) {
         if let Some(commands) = &self.commands {
-            let _ = commands.send(Command::ReopenAudio);
+            let _ = commands.send(command);
         }
     }
 
@@ -614,6 +651,17 @@ impl Engine {
         self.shared.mix.controls.set_beeps(on);
     }
 
+    /// Makes the speaker go quiet while we transmit, or not.
+    pub fn set_half_duplex(&self, on: bool) {
+        self.shared.mix.controls.set_half_duplex(on);
+    }
+
+    /// Plays a short tone on our speaker only, to check it. It follows the
+    /// volume, and plays even when muted.
+    pub fn play_test_sound(&self) {
+        self.shared.mix.controls.play_test_sound();
+    }
+
     /// Playback volume: 1.0 is unchanged, clamped to 0.0..=2.0.
     pub fn set_volume(&self, volume: f32) {
         self.shared.mix.controls.set_volume(volume);
@@ -637,6 +685,7 @@ impl Engine {
         let mix = &shared.mix.counters;
         EngineSnapshot {
             id: self.id,
+            name: String::clone(&self.name.load()),
             channel: ChannelId::try_from(shared.channel.load(Relaxed)).unwrap_or(ChannelId::MIN),
             private: shared.key.load().is_some(),
             transmitting: shared.transmitting.load(Relaxed),
@@ -721,6 +770,22 @@ impl<O: DeviceOpener> Control<O> {
                             && let Err(error) = discovery.set_channel(channel)
                         {
                             tracing::warn!("couldn't announce channel {channel}: {error}");
+                        }
+                    }
+                    Ok(Command::SetName(name)) => {
+                        tracing::info!(%name, "renamed");
+                        if let Some((_, discovery)) = &mut self.mdns
+                            && let Err(error) = discovery.set_name(&name)
+                        {
+                            tracing::warn!("couldn't announce the new name: {error}");
+                        }
+                    }
+                    Ok(Command::SetDevice(direction, name)) => {
+                        tracing::info!(?name, "switching the {direction}");
+                        let changes = self.session.switch(direction, name.as_deref());
+                        self.shared.device_counters(&self.session);
+                        for change in changes {
+                            self.send(audio_event(change));
                         }
                     }
                     Ok(Command::ReopenAudio) => {
@@ -1079,6 +1144,61 @@ mod tests {
         a.engine.set_transmitting(false);
         let heard = settle(&b.speaker, |heard| heard < 0.01);
         assert!(heard < 0.01, "B heard {heard} after A let go");
+    }
+
+    #[test]
+    fn peers_see_a_new_name_without_a_restart() {
+        let network = MemoryNetwork::new();
+        let b = node(&network, "B", Vec::new());
+        let a = node(&network, "A", vec![b.addr]);
+        let named = |name: &str| {
+            b.engine
+                .snapshot()
+                .peers
+                .iter()
+                .any(|peer| peer.name == name)
+        };
+        assert!(eventually(|| named("A")));
+
+        assert!(!a.engine.set_display_name("   "));
+        assert_eq!(a.engine.snapshot().name, "A");
+        assert!(a.engine.set_display_name(" Kitchen "));
+        assert_eq!(a.engine.snapshot().name, "Kitchen");
+        assert!(eventually(|| named("Kitchen")));
+        assert_eq!(b.engine.snapshot().peers.len(), 1);
+
+        assert!(a.engine.set_display_name(&"n".repeat(300)));
+        assert_eq!(a.engine.snapshot().name, "n".repeat(64));
+        assert!(eventually(|| named(&"n".repeat(64))));
+    }
+
+    #[test]
+    fn the_speaker_moves_and_plays_a_test_sound_while_running() {
+        let network = MemoryNetwork::new();
+        let b = node(&network, "B", Vec::new());
+        assert!(b.engine.snapshot().half_duplex);
+        b.engine.set_half_duplex(false);
+        assert!(!b.engine.snapshot().half_duplex);
+
+        while b.events.try_recv().is_ok() {}
+        b.engine.set_device(Direction::Output, Some("usb"));
+        wait_for(&b.events, |event| {
+            matches!(
+                event,
+                EngineEvent::DeviceStarted {
+                    direction: Direction::Output,
+                    ..
+                }
+            )
+        });
+
+        after(300);
+        assert!(level(&b.speaker) < 0.01);
+        b.engine.play_test_sound();
+        let heard = settle(&b.speaker, |heard| heard > 0.05);
+        assert!(heard > 0.05, "the test sound gave {heard}");
+        let heard = settle(&b.speaker, |heard| heard < 0.01);
+        assert!(heard < 0.01, "the test sound didn't stop: {heard}");
     }
 
     #[test]
