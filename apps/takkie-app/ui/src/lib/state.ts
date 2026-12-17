@@ -305,6 +305,10 @@ const withoutStream = (description: string | null) =>
 /** Passphrases shorter than this get a warning. */
 export const SHORT_PASSPHRASE = 12
 
+/** Whether a passphrase is short enough to warn about, counting characters, not bytes. */
+export const isShortPassphrase = (passphrase: string) =>
+  passphrase.length > 0 && [...passphrase].length < SHORT_PASSPHRASE
+
 /** A channel as the radio writes it: 04, 10. */
 export const twoDigits = (channel: number) => String(channel).padStart(2, '0')
 

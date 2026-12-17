@@ -6,21 +6,33 @@
   import { keyName } from './keys'
   import LevelMeter from './LevelMeter.svelte'
   import Levels from './Levels.svelte'
-  import { choices, micWarning, outputLabel, systemDefault, type LogLine } from './state'
+  import PassphraseEditor from './PassphraseEditor.svelte'
+  import {
+    choices,
+    micWarning,
+    outputLabel,
+    systemDefault,
+    twoDigits,
+    type LogLine,
+  } from './state'
   import {
     chosen,
     closeSettings,
     defaultName,
+    hasPassphrase,
     listDevices,
     onPhone,
     playTestSound,
     setDevice,
     setDisplayName,
     setHalfDuplex,
+    setPassphrase,
     setTalkInBackground,
     setTalkKey,
     talking,
   } from './store.svelte'
+
+  const CHANNELS = Array.from({ length: 10 }, (_, index) => index + 1)
 
   let { snapshot, log }: { snapshot: Snapshot | null; log: LogLine[] } = $props()
 
@@ -31,6 +43,7 @@
   // Waiting for the next key press to become the talk key.
   let listening = $state(false)
   let refused = $state<string | null>(null)
+  let editing = $state<number | null>(null)
 
   const warning = $derived(snapshot && micWarning(snapshot.micAdvice))
   const route = $derived(snapshot && outputLabel(snapshot))
@@ -71,6 +84,11 @@
   function listen(on: boolean) {
     refused = null
     listening = on
+  }
+
+  function edit(channel: number) {
+    listen(false)
+    editing = channel
   }
 
   async function capture(event: KeyboardEvent) {
@@ -187,6 +205,12 @@
         </span>
       </label>
     </section>
+
+    <div class="panel">
+      <Levels {snapshot} />
+    </div>
+  {:else}
+    <p class="hint off">Turn the radio on to change the sound.</p>
   {/if}
 
   {#if !onPhone}
@@ -224,13 +248,54 @@
     </section>
   {/if}
 
-  {#if snapshot}
-    <div class="panel">
-      <Levels {snapshot} />
-    </div>
-  {:else}
-    <p class="hint off">Turn the radio on to change the sound.</p>
-  {/if}
+  <section class="panel" aria-labelledby="passphrases-title">
+    <h2 id="passphrases-title">Channel passphrases</h2>
+    <p class="hint intro">
+      A passphrase encrypts the audio on that channel. Only people with the same passphrase can hear
+      you or talk to you there. Everyone on the network can still see names, channels and when
+      someone is talking.
+    </p>
+    <ul class="channels">
+      {#each CHANNELS as channel (channel)}
+        {@const set = hasPassphrase(channel)}
+        <li class:editing={editing === channel}>
+          <span class="ch mono">CH {twoDigits(channel)}</span>
+          {#if editing === channel}
+            <PassphraseEditor {channel} onDone={() => (editing = null)} />
+          {:else}
+            <span class="state" class:set>
+              {#if set}
+                <svg viewBox="0 0 12 12" aria-hidden="true">
+                  <rect x="2.5" y="5.5" width="7" height="5" rx="1" />
+                  <path d="M4 5.5V4a2 2 0 0 1 4 0v1.5" />
+                </svg>
+                Passphrase set · until Takkie closes
+              {:else}
+                Open
+              {/if}
+            </span>
+            <span class="row-actions">
+              {#if set}
+                <button
+                  aria-label="Change the passphrase for channel {channel}"
+                  onclick={() => edit(channel)}>Change</button
+                >
+                <button
+                  aria-label="Remove the passphrase for channel {channel}"
+                  onclick={() => setPassphrase(channel, '')}>Remove</button
+                >
+              {:else}
+                <button
+                  aria-label="Set passphrase for channel {channel}"
+                  onclick={() => edit(channel)}>Set passphrase</button
+                >
+              {/if}
+            </span>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  </section>
 
   <EventLog {log} />
 </main>
@@ -431,6 +496,79 @@
   .change[aria-pressed='true'] {
     border-color: var(--lcd);
     color: var(--lcd);
+  }
+
+  .intro {
+    margin: 0 0 0.75rem;
+  }
+
+  .channels {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .channels li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.25rem;
+    min-height: 3.5rem;
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--edge);
+  }
+
+  .channels li.editing {
+    display: block;
+    margin: 0.5rem 0;
+    padding: 1rem;
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+  }
+
+  .channels li.editing + li {
+    border-top: none;
+  }
+
+  .ch {
+    flex: none;
+    width: 3.5rem;
+    font-weight: 700;
+  }
+
+  .editing .ch {
+    display: block;
+    width: auto;
+    margin-bottom: 0.75rem;
+  }
+
+  .state {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex: 1 1 auto;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .state.set {
+    color: var(--text);
+  }
+
+  .state svg {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+
+  .row-actions {
+    display: flex;
+    gap: 0.5rem;
+    margin-left: auto;
+  }
+
+  .row-actions button {
+    font-size: 0.875rem;
+    font-weight: 600;
   }
 
   /* The phone design. */

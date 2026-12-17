@@ -38,6 +38,8 @@ const store = vi.hoisted(() => ({
   },
   setTalkKey: vi.fn(async (_code: string): Promise<string | null> => null),
   setTalkInBackground: vi.fn(async (_on: boolean) => {}),
+  hasPassphrase: vi.fn((_channel: number) => false),
+  setPassphrase: vi.fn(async (_channel: number, _passphrase: string) => {}),
 }))
 
 vi.mock('./store.svelte', () => store)
@@ -49,6 +51,7 @@ beforeEach(() => {
   store.onPhone = false
   store.chosen = { input: null, output: null }
   store.talking = { code: 'Space', inBackground: false, limit: null, problem: null }
+  store.hasPassphrase.mockImplementation(() => false)
 })
 
 afterEach(() => {
@@ -240,5 +243,99 @@ suite('the talk key in settings', () => {
     const taken = await panel()
     expect(taken.box().checked).toBe(true)
     expect(taken.target.textContent).toContain('F8 is taken.')
+  })
+})
+
+suite('channel passphrases in settings', () => {
+  const labelled = (view: Awaited<ReturnType<typeof render>>, label: string) =>
+    view.target.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+
+  const type = (field: HTMLInputElement, text: string) => {
+    field.value = text
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    flushSync()
+  }
+
+  const settle = async () => {
+    await new Promise((done) => setTimeout(done, 0))
+    flushSync()
+  }
+
+  test('lists every channel as open or set', async () => {
+    store.hasPassphrase.mockImplementation((channel) => channel === 4)
+    const view = await render(null)
+    const rows = [...view.target.querySelectorAll('.channels li')]
+    expect(rows).toHaveLength(10)
+    expect(rows[0].textContent).toContain('CH 01')
+    expect(rows[0].textContent).toContain('Open')
+    expect(rows[3].textContent).toContain('Passphrase set')
+    expect(rows[9].textContent).toContain('CH 10')
+    expect(labelled(view, 'Change the passphrase for channel 4')).not.toBeNull()
+    expect(labelled(view, 'Set passphrase for channel 1')).not.toBeNull()
+  })
+
+  test('sets a passphrase for one channel and empties the field', async () => {
+    const view = await render(snapshot())
+    labelled(view, 'Set passphrase for channel 7')!.click()
+    flushSync()
+    const field = view.target.querySelector<HTMLInputElement>('#passphrase-7')!
+    expect(document.activeElement).toBe(field)
+    expect(view.button('Save')!.disabled).toBe(true)
+    type(field, 'correct horse battery staple')
+    view.button('Save')!.click()
+    await settle()
+    expect(store.setPassphrase).toHaveBeenCalledWith(7, 'correct horse battery staple')
+    expect(view.target.querySelector('#passphrase-7')).toBeNull()
+  })
+
+  test('warns about a short passphrase and can show it', async () => {
+    const view = await render(snapshot())
+    labelled(view, 'Set passphrase for channel 2')!.click()
+    flushSync()
+    const field = view.target.querySelector<HTMLInputElement>('#passphrase-2')!
+    type(field, 'hunter2')
+    expect(view.target.textContent).toContain('This passphrase is short')
+    expect(field.type).toBe('password')
+    view.button('Show')!.click()
+    flushSync()
+    expect(field.type).toBe('text')
+  })
+
+  test('cancel and Escape keep the old passphrase', async () => {
+    const view = await render(snapshot())
+    labelled(view, 'Set passphrase for channel 3')!.click()
+    flushSync()
+    type(view.target.querySelector<HTMLInputElement>('#passphrase-3')!, 'some words')
+    view.button('Cancel')!.click()
+    flushSync()
+    expect(view.target.querySelector('#passphrase-3')).toBeNull()
+
+    labelled(view, 'Set passphrase for channel 3')!.click()
+    flushSync()
+    const field = view.target.querySelector<HTMLInputElement>('#passphrase-3')!
+    expect(field.value).toBe('')
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    flushSync()
+    expect(view.target.querySelector('#passphrase-3')).toBeNull()
+    expect(store.setPassphrase).not.toHaveBeenCalled()
+  })
+
+  test('removes a passphrase', async () => {
+    store.hasPassphrase.mockImplementation((channel) => channel === 5)
+    const view = await render(snapshot())
+    labelled(view, 'Remove the passphrase for channel 5')!.click()
+    expect(store.setPassphrase).toHaveBeenCalledWith(5, '')
+  })
+
+  test('typing a passphrase does not change the talk key', async () => {
+    const view = await render(snapshot())
+    view.target.querySelector<HTMLButtonElement>('.change')!.click()
+    flushSync()
+    labelled(view, 'Set passphrase for channel 1')!.click()
+    flushSync()
+    const field = view.target.querySelector<HTMLInputElement>('#passphrase-1')!
+    field.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyA', key: 'a', bubbles: true }))
+    await settle()
+    expect(store.setTalkKey).not.toHaveBeenCalled()
   })
 })

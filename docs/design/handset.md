@@ -164,9 +164,13 @@ Sections, each a panel:
   keys in the background: the box is greyed out with that sentence, and the
   key still works while Takkie's window is in front.
 - **Channel passphrases:** a row per channel: Open with "Set passphrase", or
-  "Passphrase set" with Change and Remove. Setting one opens the row: field,
-  Show, Save, and a Caution line when it is short. The keychain switch waits
-  for #255; until then passphrases live in memory only.
+  a lock and "Passphrase set · until Takkie closes" with Change and Remove.
+  Setting one opens the row: field, Show, Save, Cancel, and a Caution line
+  when it is shorter than 12 characters. Escape cancels. A passphrase for
+  the channel you are on applies at once; one for another channel when you
+  switch to it. The keychain switch waits for #255; until then passphrases
+  live in memory only, are never written to the settings file or the log,
+  and come back on when the radio is turned off and on again.
 - **Network:** manual peers, a list with Remove and a field with "Add peer".
 
 Every choice is kept between runs. A microphone or speaker that won't open
@@ -175,7 +179,8 @@ which shows at the bottom of Settings too. Settings is its own page in the
 window's history, so the phone's back gesture returns to the radio.
 
 Passphrases can also be set from the main screen: the OPEN or LOCKED tag on
-the display opens the same editor for the current channel.
+the display opens the same editor for the current channel in a dialog, with
+"Make it open" when the channel is locked.
 
 ### 3. Phone
 
