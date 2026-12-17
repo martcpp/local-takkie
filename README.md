@@ -1,16 +1,90 @@
 # local-takkie
 
-A push-to-talk walkie-talkie for your local network. Run it on two or more
-computers on the same Wi-Fi or LAN and they find each other on their own. Hold
-the space bar to talk to everyone else; no internet, server or account needed.
+Takkie is a push-to-talk walkie-talkie for your local network. Phones and
+computers on the same Wi-Fi or LAN find each other on their own, pick one of
+10 channels, and talk; no internet, server or account needed. It is a
+terminal app and a desktop app for Windows, macOS and Linux, and an Android
+app, and they all talk to each other.
 
-> **Status: the terminal app works; more is coming.** The audio and network
-> engine has been rebuilt and the terminal app runs on it. Still to come:
-> switching channels from inside the app, optional encryption, a desktop app
-> and an Android app. The plan is in [ROADMAP.md](ROADMAP.md) and progress is
-> on the [project board](https://github.com/users/martcpp/projects/3).
+The goal is that you speak Nigerian Pidgin, and the person beside you reads
+it in their own language while you are still talking. The first step works
+today: a laptop on the channel turns what people say in Pidgin into English
+captions, with open models that run on the laptop itself.
+
+## Captions: Pidgin into English
+
+Start the terminal app with captions on, and everything said in Pidgin on
+your channel, from a phone or a computer, shows up in English with the
+Pidgin under it:
+
+```bash
+takkie --translate pcm:en
+```
+
+```text
+┌🌍  Captions, Pidgin into English──────┐
+│Phone · 27.2 s                        │
+│On top of the injury, her uncle even  │
+│didn't carry her to the hospital for  │
+│treatment.                            │
+│on top di injury and her uncle no even│
+│carry her go hospital for treatment.  │
+```
+
+It needs about 4 GB of free memory and the models, which you set up once;
+[docs/translation.md](docs/translation.md) says how. On a public test set,
+speech to text makes 27% word errors, much of it spelling, since Pidgin has
+no fixed spelling. A caption comes 15 to 30 seconds after the message ends
+on a 4-core laptop. Captions give the gist, not a transcript. Nothing is
+recorded, and nothing leaves the laptop.
+
+## What works today
+
+- **Talk:** hold the talk button and everyone on your channel hears you.
+  Several people can talk at once.
+- **10 channels**, and **private channels**: set a passphrase and the voice
+  is encrypted, so people without it hear nothing
+  ([docs/security.md](docs/security.md)).
+- **A clear voice in a loud room:** noise removal, even volume, a clarity
+  lift, and a guard against hearing someone twice when they are in the same
+  room ([docs/audio.md](docs/audio.md)).
+- **Captions** from Pidgin into English, in the terminal app.
+- **Three apps:** the terminal app, the desktop app and the Android app.
+  CI builds and tests the terminal and desktop apps on Windows, macOS and
+  Linux; so far Takkie has been used on Windows laptops and Android phones.
+
+## Try it
+
+- **Android (8.0 or newer, 64-bit ARM):** download the APK from
+  [Releases](https://github.com/martcpp/local-takkie/releases), open it and
+  allow the install. Takkie asks for the microphone, notifications and, on
+  Android 17, local network access.
+- **Terminal app:** build it from source, as below, or take `takkie` from a
+  release.
+- **Desktop app:** build it from source; see
+  [CONTRIBUTING.md](CONTRIBUTING.md#the-desktop-app).
+
+Put two devices on the same Wi-Fi and the same channel, and they find each
+other in a few seconds.
+
+## What comes next
+
+- **Live, two-way captions**
+  ([E22](https://github.com/martcpp/local-takkie/issues/452)): the
+  talker's own phone turns speech into text while they talk, and each
+  listener reads it in the language they picked, Pidgin or English to start
+  with.
+- **More Nigerian languages and spoken translation** in the fellowship year,
+  June 2027 to May 2028, with pilots in a church and a Rust Africa city.
+- **Before v1.0:** desktop installers, long-run and packet-loss testing, and
+  a user guide.
+
+The plan is in [ROADMAP.md](ROADMAP.md) and progress is on the
+[project board](https://github.com/users/martcpp/projects/3).
 
 ## What you need
+
+To build the terminal app from source:
 
 - **The latest stable Rust**, installed with [rustup](https://rustup.rs).
 - **CMake**, because the Opus audio codec is compiled from C source.
@@ -38,9 +112,9 @@ That's it: by default it uses your computer's name, channel 1 and any free
 port. Flags change that, for example
 `cargo run --release -p takkie-tui -- --name alice --channel 2`. Run
 `takkie --help` for all of them (`--port`, `--input-device`,
-`--output-device`, `--list-devices`, `--peer`, `--ptt-mode`, `--log-level`,
-`--config`). The name, channel and devices you use are remembered for next
-time. To try it on a single computer, just start two copies.
+`--output-device`, `--list-devices`, `--peer`, `--ptt-mode`, `--translate`,
+`--models`, `--log-level`, `--config`). The name, channel and devices you use
+are remembered for next time. To try it on a single computer, just start two copies.
 
 With a release download, run `takkie` (or double-click `takkie.exe` on
 Windows).
