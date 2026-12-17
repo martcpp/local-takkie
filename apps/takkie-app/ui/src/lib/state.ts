@@ -363,6 +363,7 @@ export const SAVED = {
   outputDevice: 'output-device',
   halfDuplex: 'half-duplex',
   beeps: 'beeps',
+  peers: 'manual-peers',
 } as const
 
 const readYesNo = (stored: string | null) => (stored === null ? null : stored === 'yes')
@@ -375,6 +376,17 @@ export function savedFrom(storage: Pick<Storage, 'getItem'>): Saved {
     outputDevice: storage.getItem(SAVED.outputDevice),
     halfDuplex: readYesNo(storage.getItem(SAVED.halfDuplex)),
     beeps: readYesNo(storage.getItem(SAVED.beeps)),
+    peers: peersFrom(storage.getItem(SAVED.peers)),
+  }
+}
+
+/** The manual peers kept in storage. Anything unreadable counts as none. */
+export function peersFrom(stored: string | null): string[] {
+  try {
+    const kept: unknown = JSON.parse(stored ?? '[]')
+    return Array.isArray(kept) ? kept.filter((one): one is string => typeof one === 'string') : []
+  } catch {
+    return []
   }
 }
 

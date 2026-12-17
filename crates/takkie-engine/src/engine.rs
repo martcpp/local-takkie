@@ -574,6 +574,24 @@ impl Engine {
         added
     }
 
+    /// Stops calling `addr`; a peer already found stays until it leaves.
+    /// Returns `false` if it wasn't added.
+    pub fn remove_peer(&self, addr: SocketAddr) -> bool {
+        let mut removed = false;
+        self.shared.static_peers.rcu(|peers| {
+            removed = peers.contains(&addr);
+            peers
+                .iter()
+                .copied()
+                .filter(|peer| *peer != addr)
+                .collect::<Vec<_>>()
+        });
+        if removed {
+            tracing::info!(%addr, "no longer calling a peer by address");
+        }
+        removed
+    }
+
     /// Moves to `channel`, private if `passphrase` is given and open if
     /// not. The same channel with another passphrase is fine too.
     pub fn set_channel(&self, channel: ChannelId, passphrase: Option<Passphrase>) {
@@ -1492,6 +1510,18 @@ mod tests {
         assert!(!a.engine.add_peer(b.addr), "added twice");
         wait_for(&b.events, joined(a.engine.id()));
         wait_for(&a.events, joined(b.engine.id()));
+    }
+
+    #[test]
+    fn a_peer_added_by_address_can_be_removed_once() {
+        let network = MemoryNetwork::new();
+        let b = node(&network, "B", Vec::new());
+        let a = node(&network, "A", vec![b.addr]);
+
+        assert!(!a.engine.remove_peer(a.addr), "never added");
+        assert!(a.engine.remove_peer(b.addr));
+        assert!(!a.engine.remove_peer(b.addr), "removed twice");
+        assert!(a.engine.add_peer(b.addr), "can be added again");
     }
 
     #[test]

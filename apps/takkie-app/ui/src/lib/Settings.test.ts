@@ -40,6 +40,9 @@ const store = vi.hoisted(() => ({
   setTalkInBackground: vi.fn(async (_on: boolean) => {}),
   hasPassphrase: vi.fn((_channel: number) => false),
   setPassphrase: vi.fn(async (_channel: number, _passphrase: string) => {}),
+  network: { peers: [] as string[] },
+  rememberPeer: vi.fn(async (_typed: string): Promise<string | null> => null),
+  forgetPeer: vi.fn(async (_addr: string) => {}),
 }))
 
 vi.mock('./store.svelte', () => store)
@@ -52,6 +55,7 @@ beforeEach(() => {
   store.chosen = { input: null, output: null }
   store.talking = { code: 'Space', inBackground: false, limit: null, problem: null }
   store.hasPassphrase.mockImplementation(() => false)
+  store.network = { peers: [] }
 })
 
 afterEach(() => {
@@ -337,5 +341,79 @@ suite('channel passphrases in settings', () => {
     field.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyA', key: 'a', bubbles: true }))
     await settle()
     expect(store.setTalkKey).not.toHaveBeenCalled()
+  })
+})
+
+suite('manual peers in settings', () => {
+  const settle = async () => {
+    await new Promise((done) => setTimeout(done, 0))
+    flushSync()
+  }
+
+  const panel = async (state: Snapshot | null = snapshot()) => {
+    const view = await render(state)
+    const field = view.target.querySelector<HTMLInputElement>('.add-peer input')!
+    return {
+      ...view,
+      field,
+      add: async (typed: string) => {
+        field.value = typed
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+        flushSync()
+        view.button('Add peer')!.click()
+        await settle()
+      },
+      alert: () => view.target.querySelector('#peer-problem')?.textContent?.trim(),
+    }
+  }
+
+  test('lists the kept addresses and removes one', async () => {
+    store.network = { peers: ['192.168.1.90:50211', '10.0.0.7:4000'] }
+    const view = await panel()
+    const rows = [...view.target.querySelectorAll('.peers li')].map((row) => row.textContent?.trim())
+    expect(rows).toEqual(['192.168.1.90:50211 Remove', '10.0.0.7:4000 Remove'])
+    view.target.querySelector<HTMLButtonElement>('button[aria-label="Remove 10.0.0.7:4000"]')!.click()
+    expect(store.forgetPeer).toHaveBeenCalledWith('10.0.0.7:4000')
+  })
+
+  test('adds a typed address and empties the field', async () => {
+    const view = await panel()
+    expect(view.button('Add peer')!.disabled).toBe(true)
+    await view.add('192.168.1.50:50211')
+    expect(store.rememberPeer).toHaveBeenCalledWith('192.168.1.50:50211')
+    expect(view.field.value).toBe('')
+    expect(view.alert()).toBeUndefined()
+  })
+
+  test('says why an address was refused and keeps what was typed', async () => {
+    store.rememberPeer.mockResolvedValueOnce('Add the port after a colon, like 192.168.1.24:50211.')
+    const view = await panel()
+    await view.add('192.168.1.50')
+    expect(view.alert()).toBe('Add the port after a colon, like 192.168.1.24:50211.')
+    expect(view.field.value).toBe('192.168.1.50')
+    expect(view.field.getAttribute('aria-invalid')).toBe('true')
+  })
+
+  test('shows our own address, and works with the radio off', async () => {
+    const on = await panel({ ...snapshot(), address: '192.168.1.24:50211' })
+    expect(on.target.textContent).toContain('Your address: 192.168.1.24:50211')
+    unmount(shown!)
+    shown = undefined
+    document.body.innerHTML = ''
+
+    const off = await panel(null)
+    expect(off.target.textContent).not.toContain('Your address')
+    await off.add('192.168.1.50:50211')
+    expect(store.rememberPeer).toHaveBeenCalledWith('192.168.1.50:50211')
+  })
+
+  test('typing an address stops waiting for a talk key', async () => {
+    const view = await panel()
+    const change = view.target.querySelector<HTMLButtonElement>('.change')!
+    change.click()
+    flushSync()
+    view.field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    flushSync()
+    expect(change.textContent?.trim()).toBe('Change key')
   })
 })

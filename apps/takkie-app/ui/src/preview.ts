@@ -126,6 +126,14 @@ const commands: Record<string, (args: Args) => unknown> = {
   set_clarity: ({ level }) => change({ clarity: level as Strength }),
   set_mute_nearby: ({ on }) => change({ muteNearby: Boolean(on) }),
   add_peer: ({ address }) => String(address).trim(),
+  check_peer: ({ address }) => {
+    const typed = String(address).trim()
+    if (!/^\d{1,3}(\.\d{1,3}){3}:\d{1,5}$/.test(typed)) {
+      throw 'That isn’t an address. Type it like 192.168.1.24:50211.'
+    }
+    return typed
+  },
+  remove_peer: () => {},
   set_peer_muted: ({ peer: id, muted }) =>
     change({ peers: now.peers.map((one) => (one.id === id ? { ...one, muted: Boolean(muted) } : one)) }),
   talk_shortcut_limit: () =>
