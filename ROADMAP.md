@@ -1,6 +1,6 @@
 # local-takkie — Roadmap
 
-> Status: **draft for review** · Last updated: 2026-10-07
+> Status: **approved** on 2026-10-07 · Last updated: 2026-12-17
 >
 > Planning basis: **one developer, about 25 focused hours a week** (3–4 hours on
 > weekdays, more at weekends). See [section 8](#8-order-of-work-and-schedule) for
@@ -69,6 +69,11 @@ can talk to any other app on the same channel.
 iOS app, recording, text chat, Bluetooth PTT accessories, IPv6-only networks,
 talking across the internet. (Noise suppression was on this list; it was
 built in E20, see `docs/audio.md`.)
+
+Captions were not in the first plan. E21 added captions from Nigerian Pidgin
+into English in the terminal app (`docs/translation.md`), and E22 makes
+them live and two-way. Both sit outside the v1.0 milestones; see
+[section 8.4](#84-the-fellowship-year).
 
 ---
 
@@ -907,6 +912,53 @@ described in `docs/audio.md`.
 | E20.14 | Field test in the church. |
 | E20.15 | Docs. |
 
+#### E21: Offline translation · L (added 2026-11-19, out of milestone order at the maintainer's request)
+
+Someone speaks Nigerian Pidgin into their phone, and a laptop on the same
+channel shows it as English captions, with no internet. The demo for the
+Mozilla Fellowship Letter of Intent. Tracked in epic #397; the models are
+chosen in ADR 0017 and the result is described in `docs/translation.md`.
+
+Nothing new goes on the wire: the laptop already decodes every talker, so
+the engine hands each finished press to a new crate, `takkie-speech`, which
+runs the models on the laptop itself.
+
+| ID | Task |
+|---|---|
+| E21.1 | Spike: speech to text for Pidgin (ADR 0017). |
+| E21.2 | Spike: translation from Pidgin into English (ADR 0017). |
+| E21.3 | Engine: hand each finished press to the app. |
+| E21.4 | `takkie-speech`: the caption worker, the two model servers, and `cargo xtask models`. |
+| E21.5 | Captions in the terminal app. |
+| E21.6 | Demo across two devices, measured, and a 2-minute video. |
+| E21.7 | Translation trial at the second field test. |
+| E21.8 | Docs: translation, README and roadmap. |
+
+#### E22: Live captions, both ways · XL (added 2026-12-17, after E21)
+
+Everyone on the channel reads the talker live, in the language each of them
+picked, while the talker is still talking, and replies come back the same
+way. This epic does Pidgin and English; other languages and spoken output
+are later epics. Tracked in epic #452.
+
+Unlike E21 it changes the protocol: the talker's own device turns its speech
+into text and sends it in a new packet kind, Caption, which private channels
+encrypt like audio. Each listener translates it into their own language.
+
+| ID | Task |
+|---|---|
+| E22.1 | Spike: streaming speech to text for Pidgin and English. |
+| E22.2 | Spike: live translation between Pidgin and English. Then ADR 0018. |
+| E22.3 | Protocol: the Caption packet. |
+| E22.4 | Engine: captions from the talker's device. |
+| E22.5 | Engine: captions in the listener's language. |
+| E22.6 | Settings: the language I speak and the one I read. |
+| E22.7 | Terminal app: live captions. |
+| E22.8 | Desktop and Android apps: live captions. |
+| E22.9 | Fallback: a laptop transcribes for devices that can't. |
+| E22.10 | Measure live captions at the church pilot. |
+| E22.11 | Docs: live captions. |
+
 ### After v1.0 (backlog, not planned yet)
 
 iOS app (see D5 and assumption A1) · a stronger noise remover (ADR 0013) ·
@@ -954,6 +1006,15 @@ discovery fallback · desktop-to-desktop over VPN.
   more apps depend on it.
 - **Terminal app released first (v0.2.0):** real users can test the engine
   while the GUI is being built.
+
+**Added since the plan was approved**
+
+- E20 (voice clarity) and E21 (offline translation) ran out of milestone
+  order at the maintainer's request. E21 is the demo for the Mozilla
+  Fellowship Letter of Intent, due in December 2026.
+- E22 (live captions, both ways) comes after E21. Its two spikes run first,
+  so the fellowship plan rests on measured numbers; the rest of E22 is the
+  first quarter of the fellowship year ([8.4](#84-the-fellowship-year)).
 
 ### 8.2 Estimated schedule
 
@@ -1013,6 +1074,24 @@ rather than cutting tests or quality.
   leave work only on your machine.
 - **At the end of each milestone:** release PR `develop → main`, tag, write
   the changelog, and update this roadmap (dates, scope, lessons learned).
+
+### 8.4 The fellowship year
+
+If the Mozilla Fellowship application succeeds, this is the plan for its
+year, June 2027 to May 2028. It is not ticketed yet: each quarter's epics get
+their tickets when the quarter starts.
+
+| Quarter | Goal |
+|---|---|
+| June to August 2027 | Live captions, both ways (E22). Text appears while the person is still talking, within 3 seconds; the talker's device sends its words and each listener picks a language. Pidgin and English, on Android and laptops. |
+| September to November 2027 | A pilot with the church group. Consent tools for anyone who shares recordings: they can take their consent back, and the community decides who uses the data. Add Yoruba. |
+| December 2027 to February 2028 | Add Hausa and Igbo. A second pilot through a Rust Africa chapter. Spoken output, so a listener can hear the translation as well as read it. |
+| March to May 2028 | An open release with the models, docs and field results. Workshops in three cities, and two maintainers trained to keep it going. |
+
+Each new language starts with a spike like E21.1 and E21.2: it ships when
+an open model that allows commercial use is good enough on measured data.
+Voices stay on the devices, as they do now; only recordings that people
+choose to share, with consent they can take back, go into a dataset.
 
 ---
 
