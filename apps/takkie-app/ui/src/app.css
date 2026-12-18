@@ -14,6 +14,8 @@
   /* Mixed from the above: the design's bars and edges are quieter than Line. */
   --bar: color-mix(in srgb, var(--graphite-800) 50%, var(--graphite-900));
   --edge: color-mix(in srgb, var(--line) 70%, var(--graphite-900));
+  /* Line is too faint to find a field by; this keeps 3:1 on every surface. */
+  --field-edge: color-mix(in srgb, var(--muted) 65%, var(--graphite-900));
 
   --font-body: 'Archivo Variable', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
@@ -89,6 +91,18 @@ button:disabled {
 :focus-visible {
   outline: 2px solid var(--lcd);
   outline-offset: 2px;
+}
+
+/* Nothing animates today; this keeps it that way for people who ask. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 .sr-only {

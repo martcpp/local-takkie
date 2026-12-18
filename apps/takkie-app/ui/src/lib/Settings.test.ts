@@ -140,6 +140,22 @@ suite('settings', () => {
     expect(store.setHalfDuplex).toHaveBeenCalledWith(false)
   })
 
+  test('read the sound switches without their emoji', async () => {
+    const view = await render(snapshot())
+    const names = [...view.target.querySelectorAll('[aria-labelledby="levels-title"] button')].map((button) =>
+      [...button.childNodes]
+        .filter((node) => !(node instanceof Element && node.getAttribute('aria-hidden') === 'true'))
+        .map((node) => node.textContent)
+        .join('')
+        .trim(),
+    )
+    expect(names).toContain('Beeps off')
+    expect(names).toContain('Clarity: normal')
+    for (const name of names) {
+      expect(name).not.toMatch(/\p{Extended_Pictographic}/u)
+    }
+  })
+
   test('warn about the microphone under its level', async () => {
     const view = await render({ ...snapshot(), micAdvice: 'clipping' })
     expect(view.target.querySelector('.input .hint')?.textContent).toContain('too loud')

@@ -185,7 +185,7 @@
     font-family: var(--font-mono);
     color: var(--text);
     background: var(--graphite-900);
-    border: 1px solid var(--line);
+    border: 1px solid var(--field-edge);
     border-radius: 0.5rem;
   }
 

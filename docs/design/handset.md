@@ -26,9 +26,27 @@ of the same name, and components use the variables, never a literal.
 | Signal | `--signal` | `#FF5B1F` | you are transmitting, and nothing else |
 | Receive | `--receive` | `#8CC8FF` | someone else is talking |
 | Caution | `--caution` | `#F2C14E` | passphrase problems, warnings |
+| Field edge | `--field-edge` | Muted 65% into Graphite 900 | the border of text fields and lists to pick from |
 
 Signal and Receive are never the only sign of a state: a label, a lamp's
 position or a shape always says the same thing.
+
+### Readability
+
+Checked in the E19.16 pass over every preview scene, desktop and phone:
+
+- Text is at least 4.5:1 against what is behind it (Muted on Graphite 900 is
+  7.2:1, LCD ink on LCD 10.2:1). Only disabled buttons and the unlit `88`
+  behind the channel number, which is decoration, are fainter.
+- Anything you have to find to use, such as a field's edge or a focus ring,
+  is at least 3:1. Line is too faint for a field, so fields use Field edge.
+  The focus ring is LCD, or LCD ink on the display, at 7:1 or more.
+- Every control can be reached with Tab. The channel keys are one stop, and
+  the arrow keys move between them.
+- Icons and emoji are hidden from screen readers; the words next to them, or
+  the button's label, say the same thing.
+- Nothing animates. If something ever does, it stops for people who ask for
+  reduced motion.
 
 ## Type
 
