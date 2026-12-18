@@ -220,6 +220,12 @@ and OTHER CHANNELS side by side, the MIC bar, the log, the SPACE bar with the
 talk state, the key legend and the push-to-talk mode. In true colour it uses
 the palette, elsewhere 16 colours, and with `NO_COLOR` it still reads.
 
+Without colour, tags are reversed text, a lit lamp is `■` and a dark one `□`,
+and warnings in the log start with `!`. Rows go to the parts in this order,
+and a small window leaves out what doesn't fit: the status line, the SPACE
+bar, the channel row, the header, the key legend, the people lists, the MIC
+bar, the log, the mode line. Under 64 columns OTHER CHANNELS is left out.
+
 ### Design language
 
 ![Design language](handset/7-design-language.png)

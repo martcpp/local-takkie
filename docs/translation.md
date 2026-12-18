@@ -35,7 +35,7 @@ models/
 | Linux | `~/.local/share/takkie/models` |
 | macOS | `~/Library/Application Support/takkie/models` |
 
-If anything is missing, the Events Log says which file and captions stay off.
+If anything is missing, the log says which file and captions stay off.
 
 ## Filling it
 

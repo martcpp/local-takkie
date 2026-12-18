@@ -2,27 +2,27 @@
 source: crates/takkie-tui/src/ui/tui.rs
 expression: "screen(&app, &talking_peers())"
 ---
-┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
-│                  🎵  local-takkie   Kitchen   channel 2   port 5000   192.168.1.2                 │
-└──────────────────────────────────────────────────────────────────────────────────────────────────┘
-┌👥  Peers (2 on you┌❓  Keys (any key closes)────────────────────────────────────┐──────────────────┐
-│● Bedroom         │ SPACE    talk (hold or toggle, see the footer)             │                  │
-│○ 0000000000000003│ T        switch between hold and toggle                    │                  │
-│○ Office          │ M        mute or unmute what you hear                      │                  │
-│                  │ + / -    volume up or down                                 │                  │
-│                  │ ↑ / ↓    pick someone in the peer list                     │                  │
-│                  │ X        mute or unmute the picked person                  │                  │
-│                  │ B        beeps on or off (when talk starts and ends)       │                  │
-└──────────────────│ N        noise removal: off, normal or strong              │                  │
-┌🎤  Push-to-Talk (S│ L        even out a quiet or loud voice, on or off         │                  │
-│                🟡 │ C        clarity lift: off, normal or strong               │                  │
-└──────────────────│ R        don't play people in the same room, on or off     │                  │
-┌🔊  Levels─────────│ D        show the microphone and speaker in use            │                  │
-│Mic      ░░░░░░░░░│ 1-9, 0   switch to channel 1 to 10                         │                  │
-│Speaker  █████████│ P        set or clear this channel's passphrase            │                  │
-│Buffer  48 ms    V│ ?        this help                                         │                  │
-│Noise   normal    │ Q / Esc  quit                                              │                  │
-└──────────────────└────────────────────────────────────────────────────────────┘──────────────────┘
-┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
-│                      SPACE starts and stops talking | ? keys | Q or ESC quit                     │
-└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ TAKKIE  studio-pc · 192.168.1.2:5000                                                    TX ■  RX ■
+ ┌ Channel ───────────────────────────────────────────────────────────────────────────────────────┐
+ │ 01       02 ··    03       04       05 ·     06       07       08       09       10            │
+ └────────────┌ Keys (any key closes) ───────────────────────────────────────────────┐────────────┘
+  CH 02   RX  │ SPACE    talk (hold or toggle, see the bottom line)                  │ms · vol 100%
+ ┌ On channel │ T        switch between hold and toggle                              │────────────┐
+ │▶ Bedroom   │ M        mute or unmute what you hear (now not muted)                │            │
+ │· 0000000000│ + / -    volume up or down (now 100%)                                │            │
+ └────────────│ ↑ / ↓    pick someone in the lists                                   │────────────┘
+ MIC ░░░░░░░░░│ X        mute or unmute the picked person                            │
+ ┌ Log ───────│ B        beeps on or off (when talk starts and ends) (now off)       │────────────┐
+ │            │ N        noise removal: off, normal or strong (now normal)           │            │
+ │            │ L        even out a quiet or loud voice, on or off (now on)          │            │
+ │            │ C        clarity lift: off, normal or strong (now normal)            │            │
+ │            │ R        don't play people in the same room, on or off (now on)      │            │
+ │            │ D        show the microphone and speaker in use                      │            │
+ │            │ 1-9, 0   switch to channel 1 to 10                                   │            │
+ │            │ P        set or clear this channel's passphrase                      │            │
+ └────────────│ ?        this help                                                   │────────────┘
+              │ Q / Esc  quit                                                        │
+   SPACE   STA└──────────────────────────────────────────────────────────────────────┘
+
+ 1-9 0 channel  P passphrase  M mute  + - volume  D devices  ? help  Q quit
+ PTT: toggle (this terminal does not report key release) · T switches
