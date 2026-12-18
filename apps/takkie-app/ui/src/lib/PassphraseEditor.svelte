@@ -101,7 +101,7 @@
     font: inherit;
     color: var(--text);
     background: var(--graphite-900);
-    border: 1px solid var(--line);
+    border: 1px solid var(--field-edge);
     border-radius: 0.375rem;
   }
 

@@ -83,6 +83,9 @@
     background: var(--line);
   }
 
+  .lamp.on {
+    color: var(--text);
+  }
   .tx.on::before {
     background: var(--signal);
   }

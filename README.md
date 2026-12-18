@@ -121,16 +121,16 @@ Windows).
 
 ## Using it
 
-Other people show up in the peer list a few seconds after they start, with a
-green dot while they talk. Press `?` in the app for the list of keys:
+Other people show up in the lists a few seconds after they start, with `▶`
+and a level bar while they talk. Press `?` in the app for the list of keys:
 
 | Key | Does |
 |---|---|
-| `SPACE` | Talk. Hold it where your terminal can tell when you let go, otherwise press once to start and once to stop. The footer says which. |
+| `SPACE` | Talk. Hold it where your terminal can tell when you let go, otherwise press once to start and once to stop. The bottom line says which. |
 | `T` | Switch between hold and toggle |
 | `M` | Mute or unmute what you hear |
 | `+` / `-` | Volume up or down |
-| `↑` / `↓` | Pick someone in the peer list |
+| `↑` / `↓` | Pick someone in the lists |
 | `X` | Mute or unmute the picked person, for you only |
 | `B` | Beeps on or off |
 | `N` | Noise removal: off, normal or strong |
@@ -172,7 +172,7 @@ doesn't protect is in [docs/security.md](docs/security.md).
 How well `takkie` works depends on the terminal, mostly on whether it tells
 the app when a key is released (that decides hold-to-talk or toggle).
 
-| Terminal | Talk key | Colours, emoji, resizing | Checked |
+| Terminal | Talk key | Colours and resizing | Checked |
 |---|---|---|---|
 | Git Bash (mintty), Windows 11 | Hold | Good | Yes, v0.2.0 development build |
 | Windows Terminal, PowerShell, cmd | Hold expected (Windows reports key releases) | Not tested yet | No |
@@ -180,9 +180,15 @@ the app when a key is released (that decides hold-to-talk or toggle).
 | kitty, foot, Ghostty, Alacritty, WezTerm | Hold expected (kitty keyboard protocol; WezTerm needs it switched on) | Not tested yet | No |
 | macOS Terminal, iTerm2, GNOME Terminal | Toggle expected (no key releases) | Not tested yet | No |
 
-The app says what it found when it starts (`Key releases: ...`) and the
-footer always shows the current mode. `T` switches, and `--ptt-mode hold` or
-`--ptt-mode toggle` forces one.
+The bottom line always shows the mode and why, for example
+`PTT: hold (Windows reports key release)`. `T` switches, and
+`--ptt-mode hold` or `--ptt-mode toggle` forces one.
+
+Colours follow the terminal: the full palette where it says it has true
+colour (`COLORTERM=truecolor`, Windows Terminal, iTerm2, WezTerm, VS Code,
+Ghostty), its own 16 colours elsewhere, and none with `NO_COLOR` set. A small
+window keeps the channel, who is talking and the talk key, and drops the
+rest first.
 
 ## Troubleshooting
 
@@ -195,7 +201,7 @@ port is in the other app's header).
 
 **No sound.** Run `takkie --list-devices` and pick one with `--input-device`
 or `--output-device`; part of the name is enough. Press `D` in the app to see
-what it's using, and watch the Mic and Speaker meters.
+what it's using, and watch the MIC bar and the level next to whoever talks.
 
 **An echo, or a voice heard twice.** There are three kinds, and each has its
 own fix:
@@ -212,7 +218,7 @@ cancellation.
 
 **It won't start.** It prints one line saying why, for example a port that's
 already in use or no microphone. Warnings and errors also appear in the
-app's Events Log and in the log file, whose folder is shown at startup. For
+app's log and in the log file, whose folder is shown at startup. For
 more detail, start with `--log-level debug`.
 
 **CMake can't find Visual Studio** (Windows, building from source). If CMake

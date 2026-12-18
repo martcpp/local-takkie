@@ -2,27 +2,27 @@
 source: crates/takkie-tui/src/ui/tui.rs
 expression: "screen(&app, &state)"
 ---
-┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
-│                  🎵  local-takkie   Kitchen   channel 2   port 5000   192.168.1.2                 │
-└──────────────────────────────────────────────────────────────────────────────────────────────────┘
-┌👥  Peers (2 on your channel, 3 in all)────────────────────┐┌🌍  Captions, Pidgin into English──────┐
-│● Bedroom              ch 2  now                          ││Bedroom · 3.4 s                       │
-│○ 0000000000000003     ch 2  now                          ││What are you doing there?             │
-│○ Office               ch 5  now                          ││Wetin you dey do for there?           │
-│                                                          ││Office · 5.1 s                        │
-│                                                          ││Carry the chairs to the back, the     │
-│                                                          ││meeting has started inside            │
-│                                                          ││Make una carry di chair go back, di   │
-└──────────────────────────────────────────────────────────┘│meeting don start for inside          │
-┌🎤  Push-to-Talk (HOLD SPACE to talk)──────────────────────┐│                                      │
-│                🟡  BUSY: Bedroom is talking               │└──────────────────────────────────────┘
-└──────────────────────────────────────────────────────────┘┌📋  Events Log─────────────────────────┐
-┌🔊  Levels─────────────────────────────────────────────────┐│[12:00:02] 🌍  Captions on: Pidgin into│
-│Mic      ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░││   English                            │
-│Speaker  ████████████████████████████████████████░░░░░░░░░││                                      │
-│Buffer  48 ms    Volume  100%    Beeps  off               ││                                      │
-│Noise   normal    Even  on    Clarity  normal             ││                                      │
-└──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
-┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
-│                            HOLD SPACE to talk | ? keys | Q or ESC quit                           │
-└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+ TAKKIE  studio-pc · 192.168.1.2:5000                                                    TX ■  RX ■
+ ┌ Channel ───────────────────────────────────────────────────────────────────────────────────────┐
+ │ 01       02 ··    03       04       05 ·     06       07       08       09       10            │
+ └────────────────────────────────────────────────────────────────────────────────────────────────┘
+  CH 02   RX  Bedroom is talking                                     open · buffer 48 ms · vol 100%
+ ┌ On channel 02 (2) ─────────────────────────────────────┐ ┌ Other channels ─────────────────────┐
+ │▶ Bedroom           ▃▅▇▅▃ talking                       │ │Office  ch 05                        │
+ │· 0000000000000003  idle                                │ │                                     │
+ └────────────────────────────────────────────────────────┘ └─────────────────────────────────────┘
+ MIC ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  not running yet
+ ┌ Log ───────────────────────────────────────────────────┐ ┌ Captions, Pidgin into English ──────┐
+ │12:00:02  Captions on: Pidgin into English              │ │What are you doing there?            │
+ │                                                        │ │Wetin you dey do for there?          │
+ │                                                        │ │Office · 5.1 s                       │
+ │                                                        │ │Carry the chairs to the back, the    │
+ │                                                        │ │meeting has started inside           │
+ │                                                        │ │Make una carry di chair go back, di  │
+ │                                                        │ │meeting don start for inside         │
+ └────────────────────────────────────────────────────────┘ └─────────────────────────────────────┘
+
+   SPACE   HOLD TO TALK  hold mode: let go to stop
+
+ 1-9 0 channel  P passphrase  M mute  + - volume  D devices  ? help  Q quit
+ PTT: hold (this terminal does not report key release) · T switches

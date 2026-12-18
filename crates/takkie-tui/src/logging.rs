@@ -115,14 +115,10 @@ impl<S: Subscriber> Layer<S> for PanelLayer {
         }
         let mut text = Text::default();
         event.record(&mut text);
-        let icon = if level == Level::ERROR {
-            "❌"
-        } else {
-            "⚠️"
-        };
+        let kind = if level == Level::ERROR { "error: " } else { "" };
         let _ = self
             .lines
-            .try_send(format!("{icon} {}{}", text.message, text.fields));
+            .try_send(format!("{kind}{}{}", text.message, text.fields));
     }
 }
 
@@ -166,7 +162,10 @@ mod tests {
         let lines: Vec<String> = panel.try_iter().collect();
         assert_eq!(
             lines,
-            ["⚠️ port is busy port=5000", "❌ mic stopped device=Headset"]
+            [
+                "port is busy port=5000",
+                "error: mic stopped device=Headset"
+            ]
         );
     }
 

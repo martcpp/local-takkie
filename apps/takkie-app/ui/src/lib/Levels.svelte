@@ -21,7 +21,8 @@
   <h2 id="levels-title">Sound</h2>
   <div class="switches">
     <button aria-pressed={snapshot.beeps} class:on={snapshot.beeps} onclick={() => setBeeps(!snapshot.beeps)}>
-      {snapshot.beeps ? '🔔 Beeps on' : '🔕 Beeps off'}
+      <span aria-hidden="true">{snapshot.beeps ? '🔔' : '🔕'}</span>
+      {snapshot.beeps ? 'Beeps on' : 'Beeps off'}
     </button>
     {#if onPhone}
       <button
@@ -29,7 +30,8 @@
         class:on={screen.keptOn}
         onclick={() => setKeepScreenOn(!screen.keptOn)}
       >
-        {screen.keptOn ? '☀️ Screen stays on' : '🌙 Screen can sleep'}
+        <span aria-hidden="true">{screen.keptOn ? '☀️' : '🌙'}</span>
+        {screen.keptOn ? 'Screen stays on' : 'Screen can sleep'}
       </button>
       <button
         aria-pressed={headset.talks}
@@ -37,7 +39,8 @@
         title="Click the headset button to talk, and click again to stop"
         onclick={() => setHeadsetButton(!headset.talks)}
       >
-        {headset.talks ? '🎧 Headset button talks' : '🎧 Headset button off'}
+        <span aria-hidden="true">🎧</span>
+        {headset.talks ? 'Headset button talks' : 'Headset button off'}
       </button>
     {/if}
     <span class="buffer mono">Buffer {snapshot.bufferMs} ms</span>
@@ -48,7 +51,8 @@
       title="Removes background noise from your microphone"
       onclick={() => setNoiseSuppression(nextStrength(snapshot.noiseSuppression))}
     >
-      🧹 Noise removal: {snapshot.noiseSuppression}
+      <span aria-hidden="true">🧹</span>
+      Noise removal: {snapshot.noiseSuppression}
     </button>
     <button
       aria-pressed={snapshot.autoLevel}
@@ -56,14 +60,16 @@
       title="Brings a quiet or loud voice to the same level"
       onclick={() => setAutoLevel(!snapshot.autoLevel)}
     >
-      {snapshot.autoLevel ? '🎚️ Even volume on' : '🎚️ Even volume off'}
+      <span aria-hidden="true">🎚️</span>
+      {snapshot.autoLevel ? 'Even volume on' : 'Even volume off'}
     </button>
     <button
       class:on={snapshot.clarity !== 'off'}
       title="Lifts the part of your voice that carries the words"
       onclick={() => setClarity(nextStrength(snapshot.clarity))}
     >
-      ✨ Clarity: {snapshot.clarity}
+      <span aria-hidden="true">✨</span>
+      Clarity: {snapshot.clarity}
     </button>
     <button
       aria-pressed={snapshot.muteNearby}
@@ -71,7 +77,8 @@
       title="Doesn't play someone you can already hear in the room, so there is no echo"
       onclick={() => setMuteNearby(!snapshot.muteNearby)}
     >
-      {snapshot.muteNearby ? '🏠 Room echo guard on' : '🏠 Room echo guard off'}
+      <span aria-hidden="true">🏠</span>
+      {snapshot.muteNearby ? 'Room echo guard on' : 'Room echo guard off'}
     </button>
   </div>
   <details class="echo">

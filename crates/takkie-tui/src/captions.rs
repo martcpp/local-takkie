@@ -18,10 +18,17 @@ pub(crate) fn default_models() -> Option<PathBuf> {
     Some(dirs.data_dir().join("models"))
 }
 
+/// Whether the servers came up.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Started {
+    On,
+    Off(String),
+}
+
 /// Captions on their way. Dropping it stops the servers.
 pub(crate) struct Captions {
     events: Receiver<CaptionEvent>,
-    notes: Receiver<String>,
+    notes: Receiver<Started>,
     ready: Receiver<CaptionWorker>,
     worker: Option<CaptionWorker>,
 }
@@ -44,18 +51,18 @@ impl Captions {
                     Ok(worker) => {
                         tracing::info!("captions on");
                         let _ = ready_in.send(worker);
-                        "🌍 Captions on: Pidgin into English".to_owned()
+                        Started::On
                     }
                     Err(error) => {
                         tracing::info!("captions off: {error}");
-                        format!("⚠️ Captions off: {error}")
+                        Started::Off(error.to_string())
                     }
                 };
                 let _ = starting.send(note);
             });
         if let Err(error) = started {
             tracing::info!("captions off: {error}");
-            let _ = notes_in.send(format!("⚠️ Captions off: {error}"));
+            let _ = notes_in.send(Started::Off(error.to_string()));
         }
         Self {
             events,
@@ -74,7 +81,7 @@ impl Captions {
     }
 
     /// Whether the servers came up, once they have tried.
-    pub(crate) fn notes(&self) -> Vec<String> {
+    pub(crate) fn notes(&self) -> Vec<Started> {
         self.notes.try_iter().collect()
     }
 }
@@ -124,8 +131,9 @@ mod tests {
             notes = captions.notes();
             thread::sleep(Duration::from_millis(10));
         }
-        assert_eq!(notes.len(), 1, "{notes:?}");
-        assert!(notes[0].starts_with("⚠️ Captions off:"), "{notes:?}");
-        assert!(notes[0].contains("docs/translation.md"), "{notes:?}");
+        assert!(
+            matches!(notes.as_slice(), [Started::Off(why)] if why.contains("docs/translation.md")),
+            "{notes:?}"
+        );
     }
 }
