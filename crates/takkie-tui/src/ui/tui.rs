@@ -11,26 +11,33 @@ use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::supports_keyboard_enhancement;
 use ratatui::{
     DefaultTerminal, Frame,
-    layout::{Alignment, Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
+    layout::{Constraint, Layout, Margin, Rect},
+    style::Modifier,
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, LineGauge, List, ListItem, ListState, Paragraph},
+    widgets::{Block, Clear, Paragraph},
 };
 use takkie_core::ptt::{PttChange, PttController, PttInput, PttMode};
 use takkie_core::voice::MicAdvice;
 use takkie_core::{ChannelId, Passphrase, PeerId};
 use takkie_engine::{Direction as Device, Engine, EngineEvent, EngineSnapshot, PeerInfo};
 use takkie_speech::CaptionEvent;
-
-use crate::captions::Captions;
-use crate::settings::PttMode as PttChoice;
 use zeroize::Zeroizing;
+
+use super::palette::{Colors, Ink, Palette};
+use crate::captions::{Captions, Started};
+use crate::settings::PttMode as PttChoice;
 
 const MAX_EVENTS: usize = 100;
 const MAX_CAPTIONS: usize = 50;
 // Longer than the OS key-repeat delay, or a held key flickers off before
 // the first repeat arrives.
 const RELEASE_GUESS: Duration = Duration::from_millis(700);
+/// "14:02:07  " in front of each log line.
+const TIME_WIDTH: usize = 10;
+/// Wide enough for every channel with its marks.
+const FULL_CHANNEL_ROW: u16 = 90;
+/// Wide enough for the other channels next to ours.
+const SIDE_BY_SIDE: u16 = 64;
 
 /// Whether this terminal tells us when a key is let go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,22 +65,23 @@ impl KeyReleases {
         self != Self::Missing
     }
 
+    /// Why push-to-talk works as it does here, for the bottom line.
     pub fn describe(self) -> &'static str {
         match self {
-            Self::Native => "⌨️ Key releases: reported by Windows",
-            Self::Enhanced => "⌨️ Key releases: reported (kitty keyboard protocol)",
-            Self::Missing => "⌨️ Key releases: not reported by this terminal",
+            Self::Native => "Windows reports key release",
+            Self::Enhanced => "this terminal reports key release",
+            Self::Missing => "this terminal does not report key release",
         }
     }
 }
 
 /// Every key the app answers to, as the help popup lists them.
 const BINDINGS: [(&str, &str); 16] = [
-    ("SPACE", "talk (hold or toggle, see the footer)"),
+    ("SPACE", "talk (hold or toggle, see the bottom line)"),
     ("T", "switch between hold and toggle"),
     ("M", "mute or unmute what you hear"),
     ("+ / -", "volume up or down"),
-    ("↑ / ↓", "pick someone in the peer list"),
+    ("↑ / ↓", "pick someone in the lists"),
     ("X", "mute or unmute the picked person"),
     ("B", "beeps on or off (when talk starts and ends)"),
     ("N", "noise removal: off, normal or strong"),
@@ -85,6 +93,17 @@ const BINDINGS: [(&str, &str); 16] = [
     ("P", "set or clear this channel's passphrase"),
     ("?", "this help"),
     ("Q / Esc", "quit"),
+];
+
+/// The keys the bottom of the screen always shows; `?` lists the rest.
+const LEGEND: [(&str, &str); 7] = [
+    ("1-9 0", "channel"),
+    ("P", "passphrase"),
+    ("M", "mute"),
+    ("+ -", "volume"),
+    ("D", "devices"),
+    ("?", "help"),
+    ("Q", "quit"),
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -231,35 +250,59 @@ fn other_mode(mode: PttMode, releases: KeyReleases) -> PttMode {
     }
 }
 
-fn mode_label(mode: PttMode) -> &'static str {
+fn mode_name(mode: PttMode) -> &'static str {
     match mode {
-        PttMode::Hold => "HOLD SPACE to talk",
-        PttMode::HoldWithTimeout { .. } => "HOLD SPACE to talk (release guessed)",
-        PttMode::Toggle => "SPACE starts and stops talking",
+        PttMode::Hold => "hold",
+        PttMode::HoldWithTimeout { .. } => "hold, release guessed",
+        PttMode::Toggle => "toggle",
     }
 }
 
-/// The newest event lines, oldest dropped first.
+fn mode_line(mode: PttMode, releases: KeyReleases) -> String {
+    format!(
+        "PTT: {} ({}) · T switches",
+        mode_name(mode),
+        releases.describe()
+    )
+}
+
+/// What a log line is about, which picks its colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tone {
+    Plain,
+    Heard,
+    Caution,
+    OnAir,
+}
+
+#[derive(Debug)]
+struct Logged {
+    time: String,
+    text: String,
+    tone: Tone,
+}
+
+/// The newest log lines, oldest dropped first.
 #[derive(Debug, Default)]
-pub struct EventLog {
-    lines: VecDeque<String>,
+struct EventLog {
+    lines: VecDeque<Logged>,
 }
 
 impl EventLog {
-    pub fn push(&mut self, text: impl AsRef<str>) {
+    fn push(&mut self, tone: Tone, text: impl Into<String>) {
         let time = jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string();
-        self.push_at(&time, text);
+        self.push_at(&time, tone, text);
     }
 
-    fn push_at(&mut self, time: &str, text: impl AsRef<str>) {
+    fn push_at(&mut self, time: &str, tone: Tone, text: impl Into<String>) {
         if self.lines.len() == MAX_EVENTS {
             self.lines.pop_front();
         }
-        self.lines.push_back(format!("[{time}] {}", text.as_ref()));
-    }
-
-    pub fn lines(&self) -> std::collections::vec_deque::Iter<'_, String> {
-        self.lines.iter()
+        self.lines.push_back(Logged {
+            time: time.to_owned(),
+            text: text.into(),
+            tone,
+        });
     }
 }
 
@@ -273,14 +316,15 @@ struct Shown {
 }
 
 pub struct App {
-    name: String,
     local_ip: String,
     port: u16,
     log: EventLog,
     transmitting: bool,
     choice: PttChoice,
     mode: PttMode,
+    releases: KeyReleases,
     ptt: PttController,
+    palette: Palette,
     help: bool,
     mic: Option<String>,
     speaker: Option<String>,
@@ -292,16 +336,17 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(name: String, local_ip: String, port: u16, choice: PttChoice) -> Self {
+    pub fn new(local_ip: String, port: u16, choice: PttChoice) -> Self {
         Self {
-            name,
             local_ip,
             port,
             log: EventLog::default(),
             transmitting: false,
             choice,
             mode: PttMode::Toggle,
+            releases: KeyReleases::Missing,
             ptt: PttController::new(PttMode::Toggle),
+            palette: Palette::new(Colors::Sixteen),
             help: false,
             mic: None,
             speaker: None,
@@ -332,8 +377,12 @@ impl App {
         }
     }
 
-    pub fn note(&mut self, text: impl AsRef<str>) {
-        self.log.push(text);
+    pub fn note(&mut self, text: impl Into<String>) {
+        self.log.push(Tone::Plain, text);
+    }
+
+    pub fn warn(&mut self, text: impl Into<String>) {
+        self.log.push(Tone::Caution, text);
     }
 
     /// Makes room on screen for captions.
@@ -355,8 +404,8 @@ impl App {
                     took: caption.took,
                 });
             }
-            CaptionEvent::Failed { sender, error } => self.log.push(format!(
-                "⚠️ No caption for {}: {error}",
+            CaptionEvent::Failed { sender, error } => self.warn(format!(
+                "No caption for {}: {error}",
                 label(snapshot, sender)
             )),
         }
@@ -388,11 +437,11 @@ pub fn run(
             PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::REPORT_EVENT_TYPES)
         )?;
     }
-    tracing::info!(?releases, "key releases");
-    app.note(releases.describe());
+    app.releases = releases;
+    app.palette = Palette::new(Colors::detect(|name| std::env::var(name).ok()));
+    tracing::info!(?releases, colors = ?app.palette.colors(), "terminal");
     app.mode = ptt_mode(app.choice, releases);
     app.ptt = PttController::new(app.mode);
-    app.note(format!("🎤 PTT: {}", mode_label(app.mode)));
     let result = run_app(
         &mut terminal,
         &mut app,
@@ -400,7 +449,6 @@ pub fn run(
         events,
         panel,
         captions.as_mut(),
-        releases,
     );
     if releases == KeyReleases::Enhanced {
         let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
@@ -416,21 +464,24 @@ fn run_app(
     events: &Receiver<EngineEvent>,
     panel: &Receiver<String>,
     mut captions: Option<&mut Captions>,
-    releases: KeyReleases,
 ) -> io::Result<()> {
     let tick_rate = Duration::from_millis(50);
     loop {
         let snapshot = engine.snapshot();
         for event in events.try_iter() {
             app.remember_device(&event);
-            app.log.push(describe(&event, &snapshot));
+            let (tone, text) = describe(&event, &snapshot);
+            app.log.push(tone, text);
         }
         for line in panel.try_iter() {
-            app.log.push(line);
+            app.warn(line);
         }
         if let Some(captions) = captions.as_deref_mut() {
-            for note in captions.notes() {
-                app.log.push(note);
+            for started in captions.notes() {
+                match started {
+                    Started::On => app.note("Captions on: Pidgin into English"),
+                    Started::Off(why) => app.warn(format!("Captions off: {why}")),
+                }
             }
             for event in captions.take() {
                 app.caption(event, &snapshot);
@@ -455,34 +506,40 @@ fn run_app(
                 Some(Key::Quit) => return Ok(()),
                 Some(Key::SwitchMode) => {
                     set_talking(app, engine, false);
-                    app.mode = other_mode(app.mode, releases);
+                    app.mode = other_mode(app.mode, app.releases);
                     app.ptt = PttController::new(app.mode);
-                    app.log.push(format!("🔁 PTT: {}", mode_label(app.mode)));
+                    app.note(format!("PTT: {}", mode_name(app.mode)));
                 }
                 Some(Key::Help) => app.help = true,
                 Some(Key::Mute) => {
                     let muted = !snapshot.muted;
                     engine.set_muted(muted);
-                    app.log.push(if muted { "🔇 Muted" } else { "🔊 Unmuted" });
+                    app.note(if muted { "sound muted" } else { "sound on" });
                 }
                 Some(Key::Volume(steps)) => {
                     let volume = stepped(snapshot.volume, steps);
                     engine.set_volume(volume);
-                    app.log.push(format!("🔉 Volume {:.0}%", volume * 100.0));
+                    app.note(format!("volume {:.0}%", volume * 100.0));
                 }
                 Some(Key::Devices) => {
                     let shown = |device: &Option<String>| {
                         device.clone().unwrap_or_else(|| "not running".to_owned())
                     };
-                    app.log.push(format!("🎤 Mic: {}", shown(&app.mic)));
-                    app.log.push(format!("🔈 Speaker: {}", shown(&app.speaker)));
+                    let (mic, speaker) = (shown(&app.mic), shown(&app.speaker));
+                    app.note(format!("microphone: {mic}"));
+                    app.note(format!("speaker: {speaker}"));
                 }
                 Some(Key::Channel(channel)) if channel != snapshot.channel => {
                     set_talking(app, engine, false);
                     let secret = app.secrets.get(&channel).cloned();
-                    app.log.push(format!(
-                        "📻 Channel {channel}{}",
-                        if secret.is_some() { " (private)" } else { "" }
+                    app.note(format!(
+                        "joined channel {}{}",
+                        two(channel),
+                        if secret.is_some() {
+                            " (passphrase set)"
+                        } else {
+                            ""
+                        }
                     ));
                     engine.set_channel(channel, secret);
                 }
@@ -501,54 +558,46 @@ fn run_app(
                     match peer {
                         Some(peer) => {
                             engine.set_peer_muted(peer.id, !peer.muted);
-                            app.log.push(format!(
+                            app.note(format!(
                                 "{} {}",
-                                if peer.muted {
-                                    "🔊 Unmuted"
-                                } else {
-                                    "🔇 Muted"
-                                },
-                                label(&snapshot, peer.id)
+                                peer_name(peer),
+                                if peer.muted { "unmuted" } else { "muted" }
                             ));
                         }
-                        None => app.log.push("👆 Pick someone with ↑ or ↓ first"),
+                        None => app.warn("Pick someone with ↑ or ↓ first"),
                     }
                 }
                 Some(Key::Beeps) => {
                     let beeps = !snapshot.beeps;
                     engine.set_beeps(beeps);
-                    app.log.push(if beeps {
-                        "🔔 Beeps on"
-                    } else {
-                        "🔕 Beeps off"
-                    });
+                    app.note(if beeps { "beeps on" } else { "beeps off" });
                 }
                 Some(Key::Noise) => {
                     let level = snapshot.noise_suppression.next();
                     engine.set_noise_suppression(level);
-                    app.log.push(format!("🧹 Noise removal {}", level.name()));
+                    app.note(format!("noise removal {}", level.name()));
                 }
                 Some(Key::AutoLevel) => {
                     let on = !snapshot.auto_level;
                     engine.set_auto_level(on);
-                    app.log.push(if on {
-                        "🎚️ Even volume on"
+                    app.note(if on {
+                        "even volume on"
                     } else {
-                        "🎚️ Even volume off"
+                        "even volume off"
                     });
                 }
                 Some(Key::Clarity) => {
                     let clarity = snapshot.clarity.next();
                     engine.set_clarity(clarity);
-                    app.log.push(format!("✨ Clarity {}", clarity.name()));
+                    app.note(format!("clarity {}", clarity.name()));
                 }
                 Some(Key::Room) => {
                     let on = !snapshot.mute_nearby;
                     engine.set_mute_nearby(on);
-                    app.log.push(if on {
-                        "🏠 People in the same room aren't played"
+                    app.note(if on {
+                        "people in the same room aren't played"
                     } else {
-                        "🏠 Everyone is played, even in the same room"
+                        "everyone is played, even in the same room"
                     });
                 }
                 Some(Key::Channel(_)) | None => {}
@@ -573,16 +622,16 @@ fn typing(app: &mut App, engine: &Engine, channel: ChannelId, key: KeyEvent) {
             match &passphrase {
                 Some(secret) => {
                     if secret.expose_secret().chars().count() < SHORT_SECRET {
-                        app.log.push(
-                            "⚠️ That passphrase is short and easy to guess, a few words are safer",
+                        app.warn(
+                            "That passphrase is short and easy to guess, a few words are safer",
                         );
                     }
                     app.secrets.insert(channel, secret.clone());
-                    app.log.push(format!("🔒 Channel {channel} is now private"));
+                    app.note(format!("channel {} is now private", two(channel)));
                 }
                 None => {
                     app.secrets.remove(&channel);
-                    app.log.push(format!("🔓 Channel {channel} is now open"));
+                    app.note(format!("channel {} is now open", two(channel)));
                 }
             }
             engine.set_channel(channel, passphrase);
@@ -604,11 +653,24 @@ fn set_talking(app: &mut App, engine: &Engine, on: bool) {
     }
     app.transmitting = on;
     engine.set_transmitting(on);
-    app.log.push(if on {
-        "🔴 PTT ACTIVE - Transmitting"
+    if on {
+        app.log.push(Tone::OnAir, "you started talking");
     } else {
-        "⚫ PTT OFF"
-    });
+        app.note("you stopped talking");
+    }
+}
+
+/// A channel as the radio writes it: 04, 10.
+fn two(channel: ChannelId) -> String {
+    format!("{:02}", channel.get())
+}
+
+fn peer_name(peer: &PeerInfo) -> String {
+    if peer.name.is_empty() {
+        peer.id.to_string()
+    } else {
+        peer.name.clone()
+    }
 }
 
 fn label(snapshot: &EngineSnapshot, id: PeerId) -> String {
@@ -619,305 +681,53 @@ fn label(snapshot: &EngineSnapshot, id: PeerId) -> String {
         .map_or_else(|| id.to_string(), |peer| peer.name.clone())
 }
 
+fn device_name(direction: Device) -> &'static str {
+    match direction {
+        Device::Input => "microphone",
+        Device::Output => "speaker",
+    }
+}
+
 /// One log line for an engine event.
-pub fn describe(event: &EngineEvent, snapshot: &EngineSnapshot) -> String {
+fn describe(event: &EngineEvent, snapshot: &EngineSnapshot) -> (Tone, String) {
     match event {
-        EngineEvent::PeerJoined(peer) => format!("✅ {} joined (ch {})", peer.name, peer.channel),
-        EngineEvent::PeerUpdated(peer) => format!("✏️ {} is on ch {}", peer.name, peer.channel),
-        EngineEvent::PeerLeft(id) => format!("👋 {} left", label(snapshot, *id)),
-        EngineEvent::TalkStarted(id) => format!("🗣️ {} is talking", label(snapshot, *id)),
-        EngineEvent::TalkStopped(id) => format!("🤐 {} stopped", label(snapshot, *id)),
-        EngineEvent::WrongPassphrase(id) => format!(
-            "🔐 {} is on this channel with another passphrase, you can't hear each other",
-            label(snapshot, *id)
+        EngineEvent::PeerJoined(peer) => (
+            Tone::Plain,
+            format!("found {} on channel {}", peer_name(peer), two(peer.channel)),
+        ),
+        EngineEvent::PeerUpdated(peer) => (
+            Tone::Plain,
+            format!("{} is on channel {}", peer_name(peer), two(peer.channel)),
+        ),
+        EngineEvent::PeerLeft(id) => (Tone::Plain, format!("{} left", label(snapshot, *id))),
+        EngineEvent::TalkStarted(id) => (
+            Tone::Heard,
+            format!("{} started talking", label(snapshot, *id)),
+        ),
+        EngineEvent::TalkStopped(id) => (
+            Tone::Plain,
+            format!("{} stopped talking", label(snapshot, *id)),
+        ),
+        EngineEvent::WrongPassphrase(id) => (
+            Tone::Caution,
+            format!(
+                "{} is using a different passphrase, you can't hear each other",
+                label(snapshot, *id)
+            ),
         ),
         EngineEvent::DeviceStarted {
             direction,
             description,
-        } => format!("🎧 {direction}: {description}"),
-        EngineEvent::DeviceLost(direction) => format!("⚠️ {direction} lost, retrying"),
-        EngineEvent::Warning(warning) => format!("⚠️ {warning}"),
-        other => format!("{other:?}"),
-    }
-}
-
-fn ui(f: &mut Frame, app: &App, snapshot: &EngineSnapshot) {
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3),
-            Constraint::Min(10),
-            Constraint::Length(3),
-        ])
-        .split(f.area());
-    let columns = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(60), Constraint::Percentage(40)])
-        .split(rows[1]);
-    let left = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Min(5),
-            Constraint::Length(3),
-            Constraint::Length(6),
-        ])
-        .split(columns[0]);
-
-    render_header(f, rows[0], app, snapshot);
-    render_peers(f, left[0], snapshot, app.picked, Instant::now());
-    render_ptt_status(f, left[1], app, snapshot);
-    render_levels(f, left[2], snapshot);
-    if let Some(captions) = &app.captions {
-        let right = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([Constraint::Percentage(60), Constraint::Percentage(40)])
-            .split(columns[1]);
-        render_captions(f, right[0], captions);
-        render_events(f, right[1], app);
-    } else {
-        render_events(f, columns[1], app);
-    }
-    render_footer(f, rows[2], app.mode);
-    if app.help {
-        render_help(f, f.area());
-    }
-    if let Some(input) = &app.input {
-        render_secret(f, f.area(), input, snapshot.channel);
-    }
-}
-
-fn render_secret(f: &mut Frame, screen: Rect, input: &SecretInput, channel: ChannelId) {
-    let width = 64.min(screen.width);
-    let height = 5.min(screen.height);
-    let area = Rect::new(
-        screen.x + (screen.width - width) / 2,
-        screen.y + (screen.height - height) / 2,
-        width,
-        height,
-    );
-    let lines = vec![
-        Line::from(Span::styled(
-            format!(" {}", input.masked()),
-            Style::default().fg(Color::White),
-        )),
-        Line::from(""),
-        Line::from(Span::styled(
-            " Enter sets it · empty makes the channel open · Esc cancels",
-            Style::default().fg(Color::Gray),
-        )),
-    ];
-    f.render_widget(Clear, area);
-    f.render_widget(
-        Paragraph::new(lines).block(
-            Block::default()
-                .title(format!("🔒 Passphrase for channel {channel} (hidden)"))
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(Color::Yellow)),
+        } => (
+            Tone::Plain,
+            format!("{}: {description}", device_name(*direction)),
         ),
-        area,
-    );
-}
-
-fn render_help(f: &mut Frame, screen: Rect) {
-    let width = 62.min(screen.width);
-    let height = (BINDINGS.len() as u16 + 2).min(screen.height);
-    let area = Rect::new(
-        screen.x + (screen.width - width) / 2,
-        screen.y + (screen.height - height) / 2,
-        width,
-        height,
-    );
-    let lines: Vec<Line> = BINDINGS
-        .iter()
-        .map(|(keys, what)| {
-            Line::from(vec![
-                Span::styled(
-                    format!(" {keys:<9}"),
-                    Style::default()
-                        .fg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::raw(*what),
-            ])
-        })
-        .collect();
-    f.render_widget(Clear, area);
-    f.render_widget(
-        Paragraph::new(lines).block(
-            Block::default()
-                .title("❓ Keys (any key closes)")
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(Color::Yellow)),
+        EngineEvent::DeviceLost(direction) => (
+            Tone::Caution,
+            format!("{} lost, retrying", device_name(*direction)),
         ),
-        area,
-    );
-}
-
-fn render_header(f: &mut Frame, area: Rect, app: &App, snapshot: &EngineSnapshot) {
-    let gray = Style::default().fg(Color::Gray);
-    let header = Paragraph::new(Line::from(vec![
-        Span::styled(
-            "🎵 local-takkie   ",
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            app.name.clone(),
-            Style::default()
-                .fg(Color::Green)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            if snapshot.private {
-                "   🔒 channel "
-            } else {
-                "   channel "
-            },
-            gray,
-        ),
-        Span::styled(
-            snapshot.channel.to_string(),
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled("   port ", gray),
-        Span::styled(app.port.to_string(), Style::default().fg(Color::Yellow)),
-        Span::styled(format!("   {}", app.local_ip), gray),
-    ]))
-    .alignment(Alignment::Center)
-    .block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Cyan)),
-    );
-    f.render_widget(header, area);
-}
-
-/// What the channel is doing: us talking, someone else talking, or free.
-fn channel_state(transmitting: bool, snapshot: &EngineSnapshot) -> (String, Color) {
-    let talkers: Vec<String> = ordered(&snapshot.peers, snapshot.channel)
-        .into_iter()
-        .filter(|peer| peer.talking && peer.channel == snapshot.channel)
-        .map(|peer| {
-            if peer.name.is_empty() {
-                peer.id.to_string()
-            } else {
-                peer.name.clone()
-            }
-        })
-        .collect();
-    let who = match talkers.as_slice() {
-        [] => None,
-        [one] => Some(format!("{one} is talking")),
-        [first, rest @ ..] => Some(format!("{first} and {} more are talking", rest.len())),
-    };
-    match (transmitting, who) {
-        (true, None) => ("🔴 TRANSMITTING".to_owned(), Color::Red),
-        (true, Some(who)) => (format!("🔴 TRANSMITTING ({who} too)"), Color::Red),
-        (false, Some(who)) => (format!("🟡 BUSY: {who}"), Color::Yellow),
-        (false, None) => ("🟢 FREE".to_owned(), Color::Green),
-    }
-}
-
-fn render_ptt_status(f: &mut Frame, area: Rect, app: &App, snapshot: &EngineSnapshot) {
-    let (text, color) = channel_state(app.transmitting, snapshot);
-    let ptt = Paragraph::new(text)
-        .style(Style::default().fg(color).add_modifier(Modifier::BOLD))
-        .alignment(Alignment::Center)
-        .block(
-            Block::default()
-                .title(format!("🎤 Push-to-Talk ({})", mode_label(app.mode)))
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(if app.transmitting {
-                    Color::Red
-                } else {
-                    Color::White
-                })),
-        );
-    f.render_widget(ptt, area);
-}
-
-/// A peak level as a meter fill, on a -60 to 0 dB scale.
-fn meter(peak: f32) -> f64 {
-    if peak <= 0.001 {
-        return 0.0;
-    }
-    f64::from((20.0 * peak.log10() + 60.0) / 60.0).clamp(0.0, 1.0)
-}
-
-fn render_levels(f: &mut Frame, area: Rect, snapshot: &EngineSnapshot) {
-    let block = Block::default().title("🔊 Levels").borders(Borders::ALL);
-    let inner = block.inner(area);
-    f.render_widget(block, area);
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Length(1),
-        ])
-        .split(inner);
-    let gauge = |label: &'static str, peak: f32, color: Color| {
-        LineGauge::default()
-            .label(label)
-            .ratio(meter(peak))
-            .filled_symbol("█")
-            .unfilled_symbol("░")
-            .filled_style(Style::default().fg(color))
-            .unfilled_style(Style::default().fg(Color::DarkGray))
-    };
-    f.render_widget(gauge("Mic     ", snapshot.mic.peak, Color::Green), rows[0]);
-    f.render_widget(
-        gauge("Speaker ", snapshot.speaker.peak, Color::Cyan),
-        rows[1],
-    );
-    f.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled("Buffer  ", Style::default().fg(Color::Gray)),
-            Span::raw(format!("{} ms", snapshot.buffer_ms)),
-            Span::styled("    Volume  ", Style::default().fg(Color::Gray)),
-            Span::raw(format!("{:.0}%", snapshot.volume * 100.0)),
-            Span::styled("    Beeps  ", Style::default().fg(Color::Gray)),
-            Span::raw(if snapshot.beeps { "on" } else { "off" }),
-            Span::styled(
-                if snapshot.muted { "  MUTED" } else { "" },
-                Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
-            ),
-        ])),
-        rows[2],
-    );
-    f.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled("Noise   ", Style::default().fg(Color::Gray)),
-            Span::raw(snapshot.noise_suppression.name()),
-            Span::styled("    Even  ", Style::default().fg(Color::Gray)),
-            Span::raw(if snapshot.auto_level { "on" } else { "off" }),
-            Span::styled("    Clarity  ", Style::default().fg(Color::Gray)),
-            Span::raw(snapshot.clarity.name()),
-            Span::styled(
-                match snapshot.mic_advice {
-                    MicAdvice::Fine => "",
-                    MicAdvice::TooQuiet => "  MIC TOO QUIET",
-                    MicAdvice::Clipping => "  MIC TOO LOUD",
-                },
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
-            ),
-        ])),
-        rows[3],
-    );
-}
-
-/// How long ago, as a peer list shows it.
-fn ago(elapsed: Duration) -> String {
-    match elapsed.as_secs() {
-        0 => "now".to_owned(),
-        seconds @ 1..=59 => format!("{seconds} s ago"),
-        seconds => format!("{} min ago", seconds / 60),
+        EngineEvent::Warning(warning) => (Tone::Caution, warning.to_string()),
+        other => (Tone::Plain, format!("{other:?}")),
     }
 }
 
@@ -935,103 +745,623 @@ fn ordered(peers: &[PeerInfo], mine: ChannelId) -> Vec<&PeerInfo> {
     peers
 }
 
-fn peer_line(peer: &PeerInfo, mine: ChannelId, now: Instant) -> Line<'static> {
-    let here = peer.channel == mine;
-    let text = Style::default().fg(if here { Color::White } else { Color::DarkGray });
-    let (dot, dot_style) = if peer.talking {
-        (
-            "●",
-            Style::default()
-                .fg(Color::Green)
-                .add_modifier(Modifier::BOLD),
-        )
-    } else {
-        ("○", Style::default().fg(Color::DarkGray))
-    };
-    let name = if peer.name.is_empty() {
-        peer.id.to_string()
-    } else {
-        peer.name.clone()
-    };
-    Line::from(vec![
-        Span::styled(format!("{dot} "), dot_style),
-        Span::styled(format!("{name:<20}"), text),
-        Span::styled(format!(" ch {:<3}", peer.channel.get()), text),
-        Span::styled(
-            ago(now.saturating_duration_since(peer.last_seen)),
-            Style::default().fg(Color::Gray),
-        ),
-        Span::styled(
-            if peer.muted { "  🔇 muted" } else { "" },
-            Style::default().fg(Color::Yellow),
-        ),
-        Span::styled(
-            if peer.nearby {
-                "  🏠 in the room"
-            } else {
-                ""
-            },
-            Style::default().fg(Color::Cyan),
-        ),
-        Span::styled(
-            if peer.mismatch {
-                "  🔐 other passphrase"
-            } else {
-                ""
-            },
-            Style::default().fg(Color::Red),
-        ),
-    ])
+fn split_by_channel(snapshot: &EngineSnapshot) -> (Vec<&PeerInfo>, Vec<&PeerInfo>) {
+    ordered(&snapshot.peers, snapshot.channel)
+        .into_iter()
+        .partition(|peer| peer.channel == snapshot.channel)
 }
 
-fn render_peers(
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Air {
+    Standby,
+    Receiving,
+    Transmitting,
+}
+
+/// What the channel is doing, in one line.
+#[derive(Debug, PartialEq, Eq)]
+struct Status {
+    air: Air,
+    line: String,
+    /// The line asks for something to be fixed.
+    warning: bool,
+}
+
+fn mic_warning(advice: MicAdvice) -> Option<&'static str> {
+    match advice {
+        MicAdvice::Fine => None,
+        MicAdvice::TooQuiet => Some("Microphone too quiet: move closer"),
+        MicAdvice::Clipping => Some("Microphone too loud: move back a little"),
+    }
+}
+
+/// The status line, worded as the app's display.
+fn status(transmitting: bool, snapshot: &EngineSnapshot) -> Status {
+    let (mine, _) = split_by_channel(snapshot);
+    let talkers: Vec<String> = mine
+        .iter()
+        .filter(|peer| peer.talking)
+        .map(|peer| peer_name(peer))
+        .collect();
+    let others = match talkers.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first, rest @ ..] => format!("{first} and {} more", rest.len()),
+    };
+    let show = |air, line: String, warning| Status { air, line, warning };
+    let mic = mic_warning(snapshot.mic_advice);
+    let channel = snapshot.channel.get();
+    if transmitting {
+        return match (mic, talkers.is_empty()) {
+            (Some(mic), _) => show(Air::Transmitting, mic.to_owned(), true),
+            (None, true) => show(
+                Air::Transmitting,
+                format!("You are talking on channel {channel}"),
+                false,
+            ),
+            (None, false) => show(
+                Air::Transmitting,
+                format!("You and {others} are talking"),
+                false,
+            ),
+        };
+    }
+    if !talkers.is_empty() {
+        let verb = if talkers.len() == 1 { "is" } else { "are" };
+        return show(Air::Receiving, format!("{others} {verb} talking"), false);
+    }
+    let mismatch = mine
+        .iter()
+        .find(|peer| peer.mismatch)
+        .map(|peer| format!("{} uses a different passphrase", peer_name(peer)));
+    match mic.map(str::to_owned).or(mismatch) {
+        Some(problem) => show(Air::Standby, problem, true),
+        None if mine.is_empty() => show(Air::Standby, "Nobody else here yet".to_owned(), false),
+        None => show(Air::Standby, format!("Channel {channel} is free"), false),
+    }
+}
+
+/// How tall each part of the screen is; zero leaves it out.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Plan {
+    header: u16,
+    channels: u16,
+    status: u16,
+    people: u16,
+    mic: u16,
+    log: u16,
+    talk: u16,
+    keys: u16,
+    mode: u16,
+}
+
+impl Plan {
+    /// Hands out `height` rows, most important part first, so a short
+    /// terminal keeps the channel, who is talking and the talk state.
+    fn new(height: u16, people_wanted: u16) -> Self {
+        let mut left = height;
+        let mut take = |rows: u16| {
+            if left >= rows {
+                left -= rows;
+                rows
+            } else {
+                0
+            }
+        };
+        let mut plan = Self {
+            status: take(1),
+            talk: take(1),
+            channels: take(1),
+            header: take(1),
+            keys: take(1),
+            people: take(3),
+            mic: take(1),
+            log: take(3),
+            mode: take(1),
+        };
+        if plan.talk > 0 {
+            plan.talk += take(2);
+        }
+        if plan.channels > 0 {
+            plan.channels += take(2);
+        }
+        if plan.people > 0 {
+            for _ in plan.people..people_wanted {
+                plan.people += take(1);
+            }
+        }
+        let rest = left;
+        if plan.log > 0 {
+            plan.log += rest;
+        } else if plan.people > 0 {
+            plan.people += rest;
+        }
+        plan
+    }
+}
+
+/// A box for the people lists: room for the longer list, at least one row.
+fn people_wanted(snapshot: &EngineSnapshot) -> u16 {
+    let (mine, others) = split_by_channel(snapshot);
+    let rows = mine.len().max(others.len()).max(1);
+    u16::try_from(rows).unwrap_or(u16::MAX).saturating_add(2)
+}
+
+fn ui(f: &mut Frame, app: &App, snapshot: &EngineSnapshot) {
+    let palette = app.palette;
+    let screen = f.area();
+    f.render_widget(Block::new().style(palette.base()), screen);
+    let area = screen.inner(Margin::new(1, 0));
+    let plan = Plan::new(area.height, people_wanted(snapshot));
+    let [
+        header,
+        channels,
+        status_row,
+        people,
+        mic,
+        log,
+        talk,
+        keys,
+        mode,
+        _,
+    ] = Layout::vertical([
+        Constraint::Length(plan.header),
+        Constraint::Length(plan.channels),
+        Constraint::Length(plan.status),
+        Constraint::Length(plan.people),
+        Constraint::Length(plan.mic),
+        Constraint::Length(plan.log),
+        Constraint::Length(plan.talk),
+        Constraint::Length(plan.keys),
+        Constraint::Length(plan.mode),
+        Constraint::Fill(1),
+    ])
+    .areas(area);
+
+    render_header(f, header, app, snapshot);
+    render_channels(f, channels, app, snapshot);
+    render_status(f, status_row, app, snapshot);
+    render_people(f, people, app, snapshot);
+    render_mic(f, mic, app, snapshot);
+    match &app.captions {
+        Some(captions) => {
+            let [events, said] = Layout::horizontal([Constraint::Fill(3), Constraint::Fill(2)])
+                .spacing(1)
+                .areas(log);
+            render_log(f, events, app);
+            render_captions(f, said, palette, captions);
+        }
+        None => render_log(f, log, app),
+    }
+    render_talk(f, talk, app);
+    render_keys(f, keys, palette);
+    f.render_widget(
+        Paragraph::new(mode_line(app.mode, app.releases)).style(palette.fg(Ink::Muted)),
+        mode,
+    );
+    if app.help {
+        render_help(f, screen, palette, snapshot);
+    }
+    if let Some(input) = &app.input {
+        render_secret(f, screen, palette, input, snapshot.channel);
+    }
+}
+
+fn boxed(palette: Palette, title: String) -> Block<'static> {
+    Block::bordered()
+        .border_style(palette.fg(Ink::Line))
+        .title(Line::styled(format!(" {title} "), palette.fg(Ink::Muted)))
+}
+
+/// A popup in the middle of `screen`, at most `width` by `height`.
+fn popup(screen: Rect, width: u16, height: u16) -> Rect {
+    let width = width.min(screen.width);
+    let height = height.min(screen.height);
+    Rect::new(
+        screen.x + (screen.width - width) / 2,
+        screen.y + (screen.height - height) / 2,
+        width,
+        height,
+    )
+}
+
+fn render_secret(
     f: &mut Frame,
-    area: Rect,
-    snapshot: &EngineSnapshot,
-    picked: Option<PeerId>,
-    now: Instant,
+    screen: Rect,
+    palette: Palette,
+    input: &SecretInput,
+    channel: ChannelId,
 ) {
-    let here = snapshot
+    let area = popup(screen, 64, 5);
+    let lines = vec![
+        Line::styled(format!(" {}", input.masked()), palette.fg(Ink::Text)),
+        Line::from(""),
+        Line::styled(
+            " Enter sets it · empty makes the channel open · Esc cancels",
+            palette.fg(Ink::Muted),
+        ),
+    ];
+    f.render_widget(Clear, area);
+    f.render_widget(
+        Paragraph::new(lines).style(palette.base()).block(
+            Block::bordered()
+                .border_style(palette.fg(Ink::Caution))
+                .title(format!(
+                    " Passphrase for channel {} (hidden) ",
+                    two(channel)
+                )),
+        ),
+        area,
+    );
+}
+
+/// What a setting in the help is set to now, for the keys that change one.
+fn setting(keys: &str, snapshot: &EngineSnapshot) -> Option<String> {
+    let on_off = |on: bool| if on { "on" } else { "off" }.to_owned();
+    match keys {
+        "M" => Some(if snapshot.muted { "muted" } else { "not muted" }.to_owned()),
+        "+ / -" => Some(format!("{:.0}%", snapshot.volume * 100.0)),
+        "B" => Some(on_off(snapshot.beeps)),
+        "N" => Some(snapshot.noise_suppression.name().to_owned()),
+        "L" => Some(on_off(snapshot.auto_level)),
+        "C" => Some(snapshot.clarity.name().to_owned()),
+        "R" => Some(on_off(snapshot.mute_nearby)),
+        _ => None,
+    }
+}
+
+fn render_help(f: &mut Frame, screen: Rect, palette: Palette, snapshot: &EngineSnapshot) {
+    let height = u16::try_from(BINDINGS.len() + 2).unwrap_or(u16::MAX);
+    let area = popup(screen, 72, height);
+    let lines: Vec<Line> = BINDINGS
+        .iter()
+        .map(|(keys, what)| {
+            let mut spans = vec![
+                Span::styled(format!(" {keys:<9}"), palette.strong(Ink::Text)),
+                Span::styled(*what, palette.fg(Ink::Text)),
+            ];
+            if let Some(now) = setting(keys, snapshot) {
+                spans.push(Span::styled(
+                    format!(" (now {now})"),
+                    palette.fg(Ink::Muted),
+                ));
+            }
+            Line::from(spans)
+        })
+        .collect();
+    f.render_widget(Clear, area);
+    f.render_widget(
+        Paragraph::new(lines)
+            .style(palette.base())
+            .block(boxed(palette, "Keys (any key closes)".to_owned())),
+        area,
+    );
+}
+
+fn render_header(f: &mut Frame, area: Rect, app: &App, snapshot: &EngineSnapshot) {
+    let palette = app.palette;
+    let muted = palette.fg(Ink::Muted);
+    let receiving = snapshot
         .peers
         .iter()
-        .filter(|peer| peer.channel == snapshot.channel)
-        .count();
-    let peers = ordered(&snapshot.peers, snapshot.channel);
-    let row = picked.and_then(|id| peers.iter().position(|peer| peer.id == id));
-    let items: Vec<ListItem> = peers
-        .into_iter()
-        .map(|peer| ListItem::new(peer_line(peer, snapshot.channel, now)))
-        .collect();
-    let list = List::new(items)
-        .highlight_symbol("▶ ")
-        .highlight_style(Style::default().add_modifier(Modifier::BOLD))
-        .block(
-            Block::default()
-                .title(format!(
-                    "👥 Peers ({here} on your channel, {} in all)",
-                    snapshot.peers.len()
-                ))
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(Color::White)),
-        );
-    f.render_stateful_widget(list, area, &mut ListState::default().with_selected(row));
+        .any(|peer| peer.talking && peer.channel == snapshot.channel);
+    let lamp = |ink, lit| {
+        let (shape, style) = palette.lamp(ink, lit);
+        Span::styled(shape, style)
+    };
+    let lamps = Line::from(vec![
+        Span::styled("TX ", muted),
+        lamp(Ink::Signal, app.transmitting),
+        Span::raw("  "),
+        Span::styled("RX ", muted),
+        lamp(Ink::Receive, receiving),
+    ]);
+    let mut station = Line::from(vec![
+        Span::styled("TAKKIE", palette.strong(Ink::Text)),
+        Span::raw("  "),
+        Span::styled(snapshot.name.clone(), palette.fg(Ink::Text)),
+        Span::styled(" · ", muted),
+        Span::styled(format!("{}:{}", app.local_ip, app.port), muted),
+    ]);
+    if station.width() + 1 + lamps.width() > usize::from(area.width) {
+        station.spans.truncate(3);
+    }
+    let width = u16::try_from(lamps.width()).unwrap_or(u16::MAX);
+    let [left, right] = Layout::horizontal([Constraint::Fill(1), Constraint::Length(width)])
+        .spacing(1)
+        .areas(area);
+    f.render_widget(Paragraph::new(station), left);
+    f.render_widget(Paragraph::new(lamps), right);
 }
 
-/// Splits `line` into rows at most `width` cells wide; rows after the
-/// first are indented.
-fn wrapped(line: &str, width: usize) -> Vec<String> {
-    const INDENT: &str = "  ";
-    let mut rows = Vec::new();
-    let mut row = String::new();
-    for c in line.chars() {
-        row.push(c);
-        if Span::raw(row.as_str()).width() > width && row.chars().count() > INDENT.len() + 1 {
-            row.pop();
-            rows.push(std::mem::replace(&mut row, format!("{INDENT}{c}")));
+/// Each channel with a dot per person on it and `*` where we hold a passphrase.
+fn channel_row(app: &App, snapshot: &EngineSnapshot, width: u16) -> Line<'static> {
+    let palette = app.palette;
+    let full = width >= FULL_CHANNEL_ROW;
+    let cell = if full { 9 } else { (width / 10).clamp(3, 8) };
+    let mut counts = [0_usize; 10];
+    for peer in &snapshot.peers {
+        if let Some(count) = counts.get_mut(usize::from(peer.channel.get()) - 1) {
+            *count += 1;
         }
     }
-    rows.push(row);
-    rows
+    let mut spans = Vec::new();
+    for (count, channel) in counts.iter().zip(1_u8..) {
+        let Ok(id) = ChannelId::try_from(channel) else {
+            continue;
+        };
+        let locked = app.secrets.contains_key(&id) || (id == snapshot.channel && snapshot.private);
+        let star = if locked { "*" } else { "" };
+        let dots = "·".repeat((*count).min(3));
+        let (number, marks) = match cell {
+            9.. => (format!(" {channel:02} "), format!("{:<4} ", dots + star)),
+            5.. => (format!(" {channel:02}"), format!("{star:<1} ")),
+            4 => (format!("{channel:02}"), format!("{star:<1} ")),
+            _ => (format!("{channel:02}"), " ".to_owned()),
+        };
+        if id == snapshot.channel {
+            let chip = palette.tag(Ink::Lcd, Ink::LcdText);
+            spans.push(Span::styled(number, chip));
+            spans.push(Span::styled(marks, chip));
+        } else {
+            spans.push(Span::styled(number, palette.fg(Ink::Text)));
+            spans.push(Span::styled(marks, palette.fg(Ink::Muted)));
+        }
+    }
+    let legend = "· person  * passphrase";
+    let used = cell * 10;
+    let room = width.saturating_sub(used);
+    if full && usize::from(room) >= legend.chars().count() + 2 {
+        let pad = usize::from(room) - legend.chars().count();
+        spans.push(Span::raw(" ".repeat(pad)));
+        spans.push(Span::styled(legend, palette.fg(Ink::Muted)));
+    }
+    Line::from(spans)
+}
+
+fn render_channels(f: &mut Frame, area: Rect, app: &App, snapshot: &EngineSnapshot) {
+    if area.height == 0 {
+        return;
+    }
+    let inner = if area.height >= 3 {
+        let block = boxed(app.palette, "Channel".to_owned());
+        let inner = block.inner(area);
+        f.render_widget(block, area);
+        inner
+    } else {
+        area
+    };
+    f.render_widget(
+        Paragraph::new(channel_row(app, snapshot, inner.width)),
+        inner,
+    );
+}
+
+fn render_status(f: &mut Frame, area: Rect, app: &App, snapshot: &EngineSnapshot) {
+    let palette = app.palette;
+    let shown = status(app.transmitting, snapshot);
+    let (tag, tag_style) = match shown.air {
+        Air::Transmitting => (" TX ", palette.tag(Ink::Signal, Ink::LcdText)),
+        Air::Receiving => (" RX ", palette.tag(Ink::Receive, Ink::LcdText)),
+        Air::Standby => (" STANDBY ", palette.tag(Ink::Raised, Ink::Text)),
+    };
+    let line_style = match shown.air {
+        _ if shown.warning => palette.fg(Ink::Caution),
+        Air::Transmitting => palette.strong(Ink::Signal),
+        Air::Receiving => palette.fg(Ink::Receive),
+        Air::Standby => palette.fg(Ink::Text),
+    };
+    let left = Line::from(vec![
+        Span::styled(
+            format!(" CH {} ", two(snapshot.channel)),
+            palette.tag(Ink::Lcd, Ink::LcdText),
+        ),
+        Span::raw(" "),
+        Span::styled(tag, tag_style),
+        Span::raw(" "),
+        Span::styled(shown.line, line_style),
+    ]);
+    let muted = palette.fg(Ink::Muted);
+    let mut facts = vec![
+        Span::styled(if snapshot.private { "locked" } else { "open" }, muted),
+        Span::styled(format!(" · buffer {} ms", snapshot.buffer_ms), muted),
+        Span::styled(format!(" · vol {:.0}%", snapshot.volume * 100.0), muted),
+    ];
+    if snapshot.muted {
+        facts.push(Span::styled(" · ", muted));
+        facts.push(Span::styled("muted", palette.strong(Ink::Caution)));
+    }
+    let right = Line::from(facts);
+    let fits = left.width() + 2 + right.width() <= usize::from(area.width);
+    if fits {
+        let width = u16::try_from(right.width()).unwrap_or(u16::MAX);
+        let [left_area, right_area] =
+            Layout::horizontal([Constraint::Fill(1), Constraint::Length(width)]).areas(area);
+        f.render_widget(Paragraph::new(left), left_area);
+        f.render_widget(Paragraph::new(right), right_area);
+    } else {
+        f.render_widget(Paragraph::new(left), area);
+    }
+}
+
+/// A peak level as a meter fill, on a -60 to 0 dB scale.
+fn meter(peak: f32) -> f64 {
+    if peak <= 0.001 {
+        return 0.0;
+    }
+    f64::from((20.0 * peak.log10() + 60.0) / 60.0).clamp(0.0, 1.0)
+}
+
+/// A small equaliser next to whoever is talking, from the speaker level.
+fn level_bars(peak: f32) -> String {
+    const STEPS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    let level = meter(peak);
+    [0.4, 0.7, 1.0, 0.7, 0.4]
+        .iter()
+        .map(|shape| {
+            let step = (shape * level * 8.0).round().clamp(1.0, 8.0) as usize;
+            STEPS.get(step).copied().unwrap_or('▁')
+        })
+        .collect()
+}
+
+fn here_line(app: &App, peer: &PeerInfo, name_width: usize, speaker: f32) -> Line<'static> {
+    let palette = app.palette;
+    let muted = palette.fg(Ink::Muted);
+    let (marker, marker_style) = if peer.talking {
+        ("▶", palette.fg(Ink::Receive))
+    } else if peer.mismatch {
+        ("!", palette.strong(Ink::Caution))
+    } else {
+        ("·", muted)
+    };
+    let mut name_style = palette.fg(if peer.talking {
+        Ink::Receive
+    } else {
+        Ink::Text
+    });
+    if app.picked == Some(peer.id) {
+        name_style = name_style.add_modifier(Modifier::REVERSED);
+    }
+    let mut spans = vec![
+        Span::styled(marker, marker_style),
+        Span::raw(" "),
+        Span::styled(format!("{:<name_width$}", peer_name(peer)), name_style),
+        Span::raw("  "),
+    ];
+    if peer.talking {
+        spans.push(Span::styled(
+            format!("{} talking", level_bars(speaker)),
+            palette.fg(Ink::Receive),
+        ));
+    } else if peer.mismatch {
+        spans.push(Span::styled("wrong passphrase", palette.fg(Ink::Caution)));
+    } else {
+        spans.push(Span::styled("idle", muted));
+    }
+    if peer.muted {
+        spans.push(Span::styled(" · muted", muted));
+    }
+    if peer.nearby {
+        spans.push(Span::styled(" · in the room", muted));
+    }
+    Line::from(spans)
+}
+
+fn elsewhere_line(app: &App, peer: &PeerInfo, name_width: usize) -> Line<'static> {
+    let palette = app.palette;
+    let mut name_style = palette.fg(Ink::Text);
+    if app.picked == Some(peer.id) {
+        name_style = name_style.add_modifier(Modifier::REVERSED);
+    }
+    let mut spans = vec![
+        Span::styled(format!("{:<name_width$}", peer_name(peer)), name_style),
+        Span::styled(
+            format!("  ch {}", two(peer.channel)),
+            palette.fg(Ink::Muted),
+        ),
+    ];
+    if peer.muted {
+        spans.push(Span::styled(" · muted", palette.fg(Ink::Muted)));
+    }
+    Line::from(spans)
+}
+
+fn name_width(peers: &[&PeerInfo]) -> usize {
+    peers
+        .iter()
+        .map(|peer| peer_name(peer).chars().count())
+        .max()
+        .unwrap_or(0)
+        .min(20)
+}
+
+fn render_people(f: &mut Frame, area: Rect, app: &App, snapshot: &EngineSnapshot) {
+    if area.height == 0 {
+        return;
+    }
+    let palette = app.palette;
+    let (mine, others) = split_by_channel(snapshot);
+    let (here_area, others_area) = if area.width >= SIDE_BY_SIDE {
+        let [here, others] = Layout::horizontal([Constraint::Fill(3), Constraint::Fill(2)])
+            .spacing(1)
+            .areas(area);
+        (here, Some(others))
+    } else {
+        (area, None)
+    };
+
+    let width = name_width(&mine);
+    let lines: Vec<Line> = if mine.is_empty() {
+        vec![Line::styled("Nobody else here yet", palette.fg(Ink::Muted))]
+    } else {
+        mine.iter()
+            .map(|peer| here_line(app, peer, width, snapshot.speaker.peak))
+            .collect()
+    };
+    let title = format!("On channel {} ({})", two(snapshot.channel), mine.len());
+    f.render_widget(
+        Paragraph::new(lines).block(boxed(palette, title)),
+        here_area,
+    );
+
+    if let Some(others_area) = others_area {
+        let width = name_width(&others);
+        let lines: Vec<Line> = if others.is_empty() {
+            vec![Line::styled(
+                "Nobody on other channels",
+                palette.fg(Ink::Muted),
+            )]
+        } else {
+            others
+                .iter()
+                .map(|peer| elsewhere_line(app, peer, width))
+                .collect()
+        };
+        f.render_widget(
+            Paragraph::new(lines).block(boxed(palette, "Other channels".to_owned())),
+            others_area,
+        );
+    }
+}
+
+/// A device as the engine describes it, without the stream format after it.
+fn without_format(description: &str) -> &str {
+    match description.rfind(" (") {
+        Some(at) if description.ends_with(')') => &description[..at],
+        _ => description,
+    }
+}
+
+fn render_mic(f: &mut Frame, area: Rect, app: &App, snapshot: &EngineSnapshot) {
+    if area.height == 0 {
+        return;
+    }
+    let palette = app.palette;
+    let gauge = (area.width / 3).clamp(8, 32);
+    let lit = ((meter(snapshot.mic.peak) * f64::from(gauge)).round() as u16).min(gauge);
+    let mut spans = vec![
+        Span::styled("MIC ", palette.fg(Ink::Muted)),
+        Span::styled("█".repeat(usize::from(lit)), palette.fg(Ink::Lcd)),
+        Span::styled("░".repeat(usize::from(gauge - lit)), palette.fg(Ink::Line)),
+        Span::raw("  "),
+    ];
+    match &app.mic {
+        Some(device) => spans.push(Span::styled(
+            without_format(device).to_owned(),
+            palette.fg(Ink::Text),
+        )),
+        None => spans.push(Span::styled("not running yet", palette.fg(Ink::Muted))),
+    }
+    let advice = match snapshot.mic_advice {
+        MicAdvice::Fine => None,
+        MicAdvice::TooQuiet => Some("  too quiet"),
+        MicAdvice::Clipping => Some("  too loud"),
+    };
+    if let Some(advice) = advice {
+        spans.push(Span::styled(advice, palette.strong(Ink::Caution)));
+    }
+    f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 /// Rows at most `width` cells wide, broken between words where it can.
@@ -1064,12 +1394,43 @@ fn word_wrapped(text: &str, width: usize) -> Vec<String> {
     rows
 }
 
-fn render_events(f: &mut Frame, area: Rect, app: &App) {
-    let width = area.width.saturating_sub(2) as usize;
-    let height = area.height.saturating_sub(2) as usize;
-    let mut rows: Vec<String> = Vec::new();
-    for line in app.log.lines().rev() {
-        let mut chunk = wrapped(line, width);
+/// A log line in its rows, the time in front of the first.
+fn log_rows(palette: Palette, logged: &Logged, width: usize) -> Vec<Line<'static>> {
+    let style = match logged.tone {
+        Tone::Plain => palette.fg(Ink::Text),
+        Tone::Heard => palette.fg(Ink::Receive),
+        Tone::Caution => palette.fg(Ink::Caution),
+        Tone::OnAir => palette.fg(Ink::Signal),
+    };
+    // Without colour a warning still needs to look like one.
+    let text = match (palette.colors(), logged.tone) {
+        (Colors::Off, Tone::Caution) => format!("! {}", logged.text),
+        _ => logged.text.clone(),
+    };
+    word_wrapped(&text, width.saturating_sub(TIME_WIDTH).max(1))
+        .into_iter()
+        .enumerate()
+        .map(|(row, part)| {
+            let lead = if row == 0 {
+                Span::styled(format!("{}  ", logged.time), palette.fg(Ink::Muted))
+            } else {
+                Span::raw(" ".repeat(TIME_WIDTH))
+            };
+            Line::from(vec![lead, Span::styled(part, style)])
+        })
+        .collect()
+}
+
+fn render_log(f: &mut Frame, area: Rect, app: &App) {
+    if area.height == 0 {
+        return;
+    }
+    let block = boxed(app.palette, "Log".to_owned());
+    let inner = block.inner(area);
+    let height = usize::from(inner.height);
+    let mut rows: Vec<Line> = Vec::new();
+    for logged in app.log.lines.iter().rev() {
+        let mut chunk = log_rows(app.palette, logged, usize::from(inner.width));
         chunk.append(&mut rows);
         rows = chunk;
         if rows.len() >= height {
@@ -1077,33 +1438,32 @@ fn render_events(f: &mut Frame, area: Rect, app: &App) {
         }
     }
     let skip = rows.len().saturating_sub(height);
-    let items: Vec<ListItem> = rows.into_iter().skip(skip).map(ListItem::new).collect();
-    let list = List::new(items).block(
-        Block::default()
-            .title("📋 Events Log")
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::White)),
-    );
-    f.render_widget(list, area);
+    let rows: Vec<Line> = rows.into_iter().skip(skip).collect();
+    f.render_widget(Paragraph::new(rows).block(block), area);
 }
 
-fn render_captions(f: &mut Frame, area: Rect, captions: &VecDeque<Shown>) {
-    let width = area.width.saturating_sub(2) as usize;
-    let height = area.height.saturating_sub(2) as usize;
+fn render_captions(f: &mut Frame, area: Rect, palette: Palette, captions: &VecDeque<Shown>) {
+    if area.height == 0 {
+        return;
+    }
+    let block = boxed(palette, "Captions, Pidgin into English".to_owned());
+    let inner = block.inner(area);
+    let width = usize::from(inner.width);
+    let height = usize::from(inner.height);
     let mut rows: Vec<Line> = Vec::new();
     for caption in captions.iter().rev() {
-        let mut chunk = vec![Line::from(Span::styled(
+        let mut chunk = vec![Line::styled(
             format!("{} · {:.1} s", caption.name, caption.took.as_secs_f32()),
-            Style::default().fg(Color::Cyan),
-        ))];
+            palette.fg(Ink::Receive),
+        )];
         for (text, style) in [
-            (caption.english.as_str(), Style::default().fg(Color::White)),
-            (caption.said.as_str(), Style::default().fg(Color::Gray)),
+            (caption.english.as_str(), palette.fg(Ink::Text)),
+            (caption.said.as_str(), palette.fg(Ink::Muted)),
         ] {
             chunk.extend(
                 word_wrapped(text, width)
                     .into_iter()
-                    .map(|row| Line::from(Span::styled(row, style))),
+                    .map(|row| Line::styled(row, style)),
             );
         }
         chunk.append(&mut rows);
@@ -1113,22 +1473,73 @@ fn render_captions(f: &mut Frame, area: Rect, captions: &VecDeque<Shown>) {
         }
     }
     let skip = rows.len().saturating_sub(height);
-    let items: Vec<ListItem> = rows.into_iter().skip(skip).map(ListItem::new).collect();
-    let list = List::new(items).block(
-        Block::default()
-            .title("🌍 Captions, Pidgin into English")
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Cyan)),
-    );
-    f.render_widget(list, area);
+    let rows: Vec<Line> = rows.into_iter().skip(skip).collect();
+    f.render_widget(Paragraph::new(rows).block(block), area);
 }
 
-fn render_footer(f: &mut Frame, area: Rect, mode: PttMode) {
-    let footer_text = Paragraph::new(format!("{} | ? keys | Q or ESC quit", mode_label(mode)))
-        .style(Style::default().fg(Color::Gray))
-        .alignment(Alignment::Center)
-        .block(Block::default().borders(Borders::ALL));
-    f.render_widget(footer_text, area);
+/// The talk bar: the key, what it does now, and how to stop.
+fn talk_line(app: &App) -> Line<'static> {
+    let palette = app.palette;
+    let on_air = app.transmitting;
+    let (chip, action, action_style) = if on_air {
+        (
+            palette.tag(Ink::Signal, Ink::LcdText),
+            "ON AIR",
+            palette.strong(Ink::Signal),
+        )
+    } else {
+        let action = match app.mode {
+            PttMode::Toggle => "START TALKING",
+            PttMode::Hold | PttMode::HoldWithTimeout { .. } => "HOLD TO TALK",
+        };
+        (
+            palette.tag(Ink::Lcd, Ink::LcdText),
+            action,
+            palette.strong(Ink::Text),
+        )
+    };
+    let hint = match (on_air, app.mode) {
+        (true, PttMode::Toggle) => "press SPACE again to stop",
+        (true, _) => "let go of SPACE to stop",
+        (false, PttMode::Toggle) => "toggle mode: press again to stop",
+        (false, PttMode::Hold) => "hold mode: let go to stop",
+        (false, PttMode::HoldWithTimeout { .. }) => {
+            "hold mode: keep holding, the release is guessed"
+        }
+    };
+    Line::from(vec![
+        Span::raw(" "),
+        Span::styled(" SPACE ", chip),
+        Span::raw("  "),
+        Span::styled(action, action_style),
+        Span::raw("  "),
+        Span::styled(hint, palette.fg(Ink::Muted)),
+    ])
+}
+
+fn render_talk(f: &mut Frame, area: Rect, app: &App) {
+    if area.height == 0 {
+        return;
+    }
+    f.render_widget(Block::new().style(app.palette.raised()), area);
+    let row = Rect {
+        y: area.y + area.height / 2,
+        height: 1,
+        ..area
+    };
+    f.render_widget(Paragraph::new(talk_line(app)), row);
+}
+
+fn render_keys(f: &mut Frame, area: Rect, palette: Palette) {
+    let mut spans = Vec::new();
+    for (at, (keys, what)) in LEGEND.iter().enumerate() {
+        if at > 0 {
+            spans.push(Span::raw("  "));
+        }
+        spans.push(Span::styled(*keys, palette.strong(Ink::Text)));
+        spans.push(Span::styled(format!(" {what}"), palette.fg(Ink::Muted)));
+    }
+    f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 #[cfg(test)]
@@ -1167,6 +1578,10 @@ mod tests {
         }
     }
 
+    fn channel(n: u8) -> ChannelId {
+        ChannelId::try_from(n).unwrap()
+    }
+
     #[test]
     fn every_key_maps_to_its_action() {
         use KeyEventKind::{Press, Release};
@@ -1187,10 +1602,9 @@ mod tests {
         assert_eq!(key_action(KeyCode::Up, Press), Some(Key::Pick(-1)));
         assert_eq!(key_action(KeyCode::Down, Press), Some(Key::Pick(1)));
         assert_eq!(key_action(KeyCode::Down, Release), None);
-        let channel = |n| Some(Key::Channel(ChannelId::try_from(n).unwrap()));
-        assert_eq!(press('1'), channel(1));
-        assert_eq!(press('9'), channel(9));
-        assert_eq!(press('0'), channel(10));
+        assert_eq!(press('1'), Some(Key::Channel(channel(1))));
+        assert_eq!(press('9'), Some(Key::Channel(channel(9))));
+        assert_eq!(press('0'), Some(Key::Channel(channel(10))));
         assert_eq!(key_action(KeyCode::Char('m'), Release), None);
     }
 
@@ -1203,9 +1617,9 @@ mod tests {
         assert!((stepped(0.30000004, 1) - 0.4).abs() < 1e-6);
     }
 
-    fn screen(app: &App, snapshot: &EngineSnapshot) -> String {
+    fn sized(app: &App, snapshot: &EngineSnapshot, width: u16, height: u16) -> String {
         let mut terminal =
-            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 24)).unwrap();
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
         terminal.draw(|f| ui(f, app, snapshot)).unwrap();
         let buffer = terminal.backend().buffer();
         (0..buffer.area.height)
@@ -1213,13 +1627,13 @@ mod tests {
                 let row: String = (0..buffer.area.width)
                     .map(|x| buffer[(x, y)].symbol())
                     .collect();
-                format!(
-                    "{}
-",
-                    row.trim_end()
-                )
+                format!("{}\n", row.trim_end())
             })
             .collect()
+    }
+
+    fn screen(app: &App, snapshot: &EngineSnapshot) -> String {
+        sized(app, snapshot, 100, 24)
     }
 
     fn talking_peers() -> EngineSnapshot {
@@ -1234,21 +1648,6 @@ mod tests {
     }
 
     #[test]
-    fn long_log_lines_wrap_instead_of_being_cut() {
-        assert_eq!(wrapped("short", 10), ["short"]);
-        assert_eq!(wrapped("abcdefghijklmnop", 10), ["abcdefghij", "  klmnop"]);
-        let line = "❌ mic stopped device=Headset";
-        let rows = wrapped(line, 12);
-        assert!(rows.iter().all(|row| Span::raw(row.as_str()).width() <= 12));
-        let joined: String = rows
-            .iter()
-            .enumerate()
-            .map(|(i, row)| if i == 0 { row.as_str() } else { &row[2..] })
-            .collect();
-        assert_eq!(joined, line);
-    }
-
-    #[test]
     fn captions_wrap_between_words() {
         assert_eq!(
             word_wrapped("Carry the chairs to the back", 10),
@@ -1257,6 +1656,50 @@ mod tests {
         assert_eq!(word_wrapped("abcdefghijkl", 5), ["abcde", "fghij", "kl"]);
         assert_eq!(word_wrapped("go abcdefgh", 5), ["go", "abcde", "fgh"]);
         assert_eq!(word_wrapped("", 5), [""]);
+    }
+
+    fn logged(text: &str, tone: Tone) -> Logged {
+        Logged {
+            time: "14:02:09".into(),
+            text: text.into(),
+            tone,
+        }
+    }
+
+    #[test]
+    fn a_long_log_line_wraps_under_its_text() {
+        let line = logged("dock-tablet is using a different passphrase", Tone::Caution);
+        let rows: Vec<String> = log_rows(Palette::new(Colors::True), &line, 32)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                "14:02:09  dock-tablet is using a",
+                "          different passphrase",
+            ]
+        );
+    }
+
+    #[test]
+    fn without_colour_a_warning_in_the_log_is_marked() {
+        let warning = logged("output lost, retrying", Tone::Caution);
+        let plain = logged("found Bedroom on channel 02", Tone::Plain);
+        let off = Palette::new(Colors::Off);
+        assert_eq!(
+            log_rows(off, &warning, 80)[0].to_string(),
+            "14:02:09  ! output lost, retrying"
+        );
+        assert_eq!(
+            log_rows(off, &plain, 80)[0].to_string(),
+            "14:02:09  found Bedroom on channel 02"
+        );
+        let colour = Palette::new(Colors::Sixteen);
+        assert_eq!(
+            log_rows(colour, &warning, 80)[0].to_string(),
+            "14:02:09  output lost, retrying"
+        );
     }
 
     #[test]
@@ -1268,8 +1711,11 @@ mod tests {
     fn screen_with_peers_and_one_talking() {
         let mut app = app();
         app.mode = PttMode::Hold;
-        app.log.push_at("12:00:01", "✅ Bedroom joined (ch 2)");
-        app.log.push_at("12:00:05", "🗣️ Bedroom is talking");
+        app.releases = KeyReleases::Native;
+        app.log
+            .push_at("12:00:01", Tone::Plain, "found Bedroom on channel 02");
+        app.log
+            .push_at("12:00:05", Tone::Heard, "Bedroom started talking");
         insta::assert_snapshot!(screen(&app, &talking_peers()));
     }
 
@@ -1277,9 +1723,16 @@ mod tests {
     fn screen_while_transmitting_with_an_error_in_the_log() {
         let mut app = app();
         app.mode = PttMode::Hold;
+        app.releases = KeyReleases::Native;
         app.transmitting = true;
-        app.log.push_at("12:00:07", "⚠️ output lost, retrying");
-        app.log.push_at("12:00:08", "❌ mic stopped device=Headset");
+        app.mic = Some("Headset Microphone (48000 Hz)".into());
+        app.log
+            .push_at("12:00:07", Tone::Caution, "speaker lost, retrying");
+        app.log.push_at(
+            "12:00:08",
+            Tone::Caution,
+            "error: mic stopped device=Headset",
+        );
         let mut state = talking_peers();
         state.mic.peak = 0.5;
         state.volume = 0.7;
@@ -1312,7 +1765,7 @@ mod tests {
         app.mode = PttMode::Hold;
         app.show_captions();
         app.log
-            .push_at("12:00:02", "🌍 Captions on: Pidgin into English");
+            .push_at("12:00:02", Tone::Plain, "Captions on: Pidgin into English");
         let state = talking_peers();
         app.caption(
             said(
@@ -1359,19 +1812,19 @@ mod tests {
             },
             &state,
         );
-        let line = app.log.lines().last().unwrap();
-        assert!(
-            line.ends_with("⚠️ No caption for Office: speech to text failed: timed out"),
-            "{line}"
+        let line = app.log.lines.back().unwrap();
+        assert_eq!(
+            line.text,
+            "No caption for Office: speech to text failed: timed out"
         );
+        assert_eq!(line.tone, Tone::Caution);
         assert!(app.captions.as_ref().is_none_or(VecDeque::is_empty));
     }
 
     #[test]
     fn up_and_down_walk_the_list_in_screen_order_and_wrap() {
-        let mine = ChannelId::try_from(2).unwrap();
         let state = talking_peers();
-        let peers = ordered(&state.peers, mine);
+        let peers = ordered(&state.peers, channel(2));
         let ids = |n| Some(PeerId::new(n));
         assert_eq!(picked(&peers, None, 1), ids(1));
         assert_eq!(picked(&peers, ids(1), 1), ids(3));
@@ -1384,14 +1837,36 @@ mod tests {
     }
 
     #[test]
-    fn a_muted_peer_is_marked_in_the_list() {
-        let mine = ChannelId::try_from(2).unwrap();
-        let now = Instant::now();
-        let mut quiet = peer(5, "Garage", 2, true);
-        quiet.muted = true;
-        assert!(peer_line(&quiet, mine, now).to_string().contains("muted"));
-        let heard = peer_line(&peer(6, "Attic", 2, false), mine, now).to_string();
-        assert!(!heard.contains("muted"));
+    fn a_peer_row_says_talking_idle_or_wrong_passphrase() {
+        let app = app();
+        let mut talking = peer(1, "mira-laptop", 2, true);
+        talking.muted = true;
+        assert_eq!(
+            here_line(&app, &talking, 11, 1.0).to_string(),
+            "▶ mira-laptop  ▃▆█▆▃ talking · muted"
+        );
+        let mut near = peer(9, "", 2, false);
+        near.nearby = true;
+        assert_eq!(
+            here_line(&app, &near, 16, 0.0).to_string(),
+            format!("· {}  idle · in the room", PeerId::new(9))
+        );
+        let mut stranger = peer(5, "dock-tablet", 2, false);
+        stranger.mismatch = true;
+        assert_eq!(
+            here_line(&app, &stranger, 11, 0.0).to_string(),
+            "! dock-tablet  wrong passphrase"
+        );
+        assert_eq!(
+            elsewhere_line(&app, &peer(4, "field-phone", 7, false), 11).to_string(),
+            "field-phone  ch 07"
+        );
+    }
+
+    #[test]
+    fn the_talking_bars_follow_the_speaker_level() {
+        assert_eq!(level_bars(0.0), "▁▁▁▁▁");
+        assert_eq!(level_bars(1.0), "▃▆█▆▃");
     }
 
     #[test]
@@ -1402,59 +1877,70 @@ mod tests {
     }
 
     fn app() -> App {
-        App::new(
-            "Kitchen".into(),
-            "192.168.1.2".into(),
-            5000,
-            PttChoice::Auto,
-        )
+        App::new("192.168.1.2".into(), 5000, PttChoice::Auto)
     }
 
     #[test]
-    fn the_help_popup_lists_every_binding() {
+    fn the_help_popup_lists_every_binding_and_the_settings_now() {
         let mut app = app();
-        let quiet = snapshot(Vec::new());
-        assert!(!screen(&app, &quiet).contains("any key closes"));
+        let mut state = snapshot(Vec::new());
+        assert!(!screen(&app, &state).contains("any key closes"));
         app.help = true;
-        let shown = screen(&app, &quiet);
+        let shown = screen(&app, &state);
         for (keys, what) in BINDINGS {
             assert!(shown.contains(keys), "help is missing {keys}");
             assert!(shown.contains(what), "help is missing: {what}");
         }
-    }
-
-    #[test]
-    fn volume_and_mute_show_in_the_levels_box() {
-        let mut state = snapshot(Vec::new());
-        state.volume = 0.7;
-        state.muted = true;
-        let shown = screen(&app(), &state);
-        assert!(shown.contains("Volume  70%"), "{shown}");
-        assert!(shown.contains("MUTED"));
-        assert!(shown.contains("Beeps  off"));
-        state.beeps = true;
-        assert!(screen(&app(), &state).contains("Beeps  on"));
-    }
-
-    #[test]
-    fn the_voice_processing_shows_in_the_levels_box() {
-        let mut state = snapshot(Vec::new());
-        let shown = screen(&app(), &state);
-        assert!(shown.contains("Noise   normal"), "{shown}");
-        assert!(shown.contains("Even  on"));
-        assert!(shown.contains("Clarity  normal"));
-        assert!(!shown.contains("MIC TOO"));
+        assert!(
+            shown.contains("on or off (when talk starts and ends) (now off)"),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("off, normal or strong (now normal)"),
+            "{shown}"
+        );
         state.noise_suppression = Strength::Strong;
         state.auto_level = false;
-        state.clarity = Strength::Off;
-        state.mic_advice = MicAdvice::Clipping;
+        state.beeps = true;
+        let shown = screen(&app, &state);
+        assert!(
+            shown.contains("off, normal or strong (now strong)"),
+            "{shown}"
+        );
+        assert!(shown.contains("loud voice, on or off (now off)"), "{shown}");
+        assert!(
+            shown.contains("(when talk starts and ends) (now on)"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn volume_mute_and_the_lock_show_on_the_status_line() {
+        let mut state = snapshot(Vec::new());
         let shown = screen(&app(), &state);
-        assert!(shown.contains("Noise   strong"), "{shown}");
-        assert!(shown.contains("Even  off"));
-        assert!(shown.contains("Clarity  off"));
-        assert!(shown.contains("MIC TOO LOUD"));
-        state.mic_advice = MicAdvice::TooQuiet;
-        assert!(screen(&app(), &state).contains("MIC TOO QUIET"));
+        assert!(shown.contains("open · buffer 0 ms · vol 100%"), "{shown}");
+        assert!(!shown.contains("muted"));
+        state.volume = 0.7;
+        state.muted = true;
+        state.private = true;
+        let shown = screen(&app(), &state);
+        assert!(
+            shown.contains("locked · buffer 0 ms · vol 70% · muted"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn the_mic_line_names_the_device_and_warns() {
+        let mut app = app();
+        let mut state = snapshot(Vec::new());
+        assert!(screen(&app, &state).contains("MIC "));
+        assert!(screen(&app, &state).contains("not running yet"));
+        app.mic = Some("Built-in Microphone (48000 Hz)".into());
+        state.mic_advice = MicAdvice::Clipping;
+        let shown = screen(&app, &state);
+        assert!(shown.contains("Built-in Microphone  too loud"), "{shown}");
+        assert!(!shown.contains("48000"));
     }
 
     #[test]
@@ -1467,25 +1953,49 @@ mod tests {
         app.remember_device(&EngineEvent::DeviceLost(Device::Output));
         assert_eq!(app.mic.as_deref(), Some("Headset (48000 Hz)"));
         assert_eq!(app.speaker.as_deref(), Some("lost, retrying"));
+        assert_eq!(without_format("Headset (48000 Hz)"), "Headset");
+        assert_eq!(without_format("USB (2) Mic"), "USB (2) Mic");
     }
 
     #[test]
-    fn the_channel_is_free_busy_or_ours() {
-        let nobody = snapshot(vec![peer(1, "Bedroom", 2, false)]);
-        assert_eq!(channel_state(false, &nobody).0, "🟢 FREE");
-        assert_eq!(channel_state(true, &nobody).0, "🔴 TRANSMITTING");
+    fn the_status_line_is_worded_like_the_app() {
+        let line = |transmitting, state: &EngineSnapshot| {
+            let shown = status(transmitting, state);
+            (shown.air, shown.line, shown.warning)
+        };
+        assert_eq!(
+            line(false, &snapshot(Vec::new())),
+            (Air::Standby, "Nobody else here yet".to_owned(), false)
+        );
+        let quiet = snapshot(vec![peer(1, "Bedroom", 2, false)]);
+        assert_eq!(
+            line(false, &quiet),
+            (Air::Standby, "Channel 2 is free".to_owned(), false)
+        );
+        assert_eq!(
+            line(true, &quiet),
+            (
+                Air::Transmitting,
+                "You are talking on channel 2".to_owned(),
+                false
+            )
+        );
 
         let one = snapshot(vec![
             peer(1, "Bedroom", 2, true),
             peer(2, "Office", 5, true),
         ]);
         assert_eq!(
-            channel_state(false, &one),
-            ("🟡 BUSY: Bedroom is talking".to_owned(), Color::Yellow)
+            line(false, &one),
+            (Air::Receiving, "Bedroom is talking".to_owned(), false)
         );
         assert_eq!(
-            channel_state(true, &one).0,
-            "🔴 TRANSMITTING (Bedroom is talking too)"
+            line(true, &one),
+            (
+                Air::Transmitting,
+                "You and Bedroom are talking".to_owned(),
+                false
+            )
         );
 
         let many = snapshot(vec![
@@ -1493,28 +2003,39 @@ mod tests {
             peer(3, "Attic", 2, true),
             peer(4, "", 2, true),
         ]);
+        assert_eq!(line(false, &many).1, "Attic and 2 more are talking");
+
+        let mut loud = quiet.clone();
+        loud.mic_advice = MicAdvice::Clipping;
         assert_eq!(
-            channel_state(false, &many).0,
-            "🟡 BUSY: Attic and 2 more are talking"
+            line(true, &loud),
+            (
+                Air::Transmitting,
+                "Microphone too loud: move back a little".to_owned(),
+                true
+            )
         );
     }
 
     #[test]
     fn a_wrong_passphrase_is_marked_and_explained() {
-        let mine = ChannelId::try_from(2).unwrap();
-        let now = Instant::now();
         let mut stranger = peer(5, "Garage", 2, false);
         stranger.mismatch = true;
-        let line = peer_line(&stranger, mine, now).to_string();
-        assert!(line.ends_with("🔐 other passphrase"), "{line}");
-        let fine = peer_line(&peer(6, "Attic", 2, false), mine, now).to_string();
-        assert!(!fine.contains("passphrase"));
+        let state = snapshot(vec![stranger.clone()]);
         assert_eq!(
-            describe(
-                &EngineEvent::WrongPassphrase(stranger.id),
-                &snapshot(vec![stranger])
-            ),
-            "🔐 Garage is on this channel with another passphrase, you can't hear each other"
+            status(false, &state),
+            Status {
+                air: Air::Standby,
+                line: "Garage uses a different passphrase".into(),
+                warning: true,
+            }
+        );
+        assert_eq!(
+            describe(&EngineEvent::WrongPassphrase(stranger.id), &state),
+            (
+                Tone::Caution,
+                "Garage is using a different passphrase, you can't hear each other".into()
+            )
         );
     }
 
@@ -1558,11 +2079,121 @@ mod tests {
     }
 
     #[test]
-    fn a_private_channel_shows_a_lock_in_the_header() {
-        let mut state = snapshot(Vec::new());
-        assert!(!screen(&app(), &state).contains("🔒"));
+    fn the_channel_row_marks_people_and_passphrases() {
+        let mut app = app();
+        app.remember(
+            channel(5),
+            Passphrase::new("a few random words".into()).unwrap(),
+        );
+        let mut state = snapshot(vec![
+            peer(1, "a", 2, false),
+            peer(2, "b", 2, false),
+            peer(3, "c", 7, false),
+            peer(4, "d", 7, false),
+            peer(5, "e", 7, false),
+            peer(6, "f", 7, false),
+        ]);
         state.private = true;
-        assert!(screen(&app(), &state).contains("🔒"));
+        let wide = channel_row(&app, &state, 120).to_string();
+        assert!(wide.starts_with(" 01       02 ··*   03"), "{wide}");
+        assert!(wide.contains(" 05 *    "), "{wide}");
+        assert!(wide.contains(" 07 ···  "), "{wide}");
+        assert!(wide.ends_with("· person  * passphrase"), "{wide}");
+        assert!(
+            !channel_row(&app, &state, 100)
+                .to_string()
+                .contains("person")
+        );
+        let narrow = channel_row(&app, &state, 40).to_string();
+        assert_eq!(narrow, "01  02* 03  04  05* 06  07  08  09  10  ");
+    }
+
+    #[test]
+    fn the_talk_bar_and_the_bottom_line_say_how_space_works() {
+        let mut app = app();
+        app.mode = PttMode::Toggle;
+        assert_eq!(
+            talk_line(&app).to_string(),
+            "  SPACE   START TALKING  toggle mode: press again to stop"
+        );
+        app.transmitting = true;
+        assert_eq!(
+            talk_line(&app).to_string(),
+            "  SPACE   ON AIR  press SPACE again to stop"
+        );
+        app.mode = PttMode::Hold;
+        assert_eq!(
+            talk_line(&app).to_string(),
+            "  SPACE   ON AIR  let go of SPACE to stop"
+        );
+        app.transmitting = false;
+        assert!(
+            talk_line(&app)
+                .to_string()
+                .contains("HOLD TO TALK  hold mode")
+        );
+        assert_eq!(
+            mode_line(PttMode::Toggle, KeyReleases::Missing),
+            "PTT: toggle (this terminal does not report key release) · T switches"
+        );
+        assert_eq!(
+            mode_line(PttMode::Hold, KeyReleases::Native),
+            "PTT: hold (Windows reports key release) · T switches"
+        );
+    }
+
+    #[test]
+    fn short_and_narrow_terminals_keep_the_channel_the_talker_and_the_talk_state() {
+        let state = talking_peers();
+        for (width, height) in [(40, 2), (40, 6), (30, 12), (100, 3)] {
+            let shown = sized(&app(), &state, width, height);
+            assert!(shown.contains("CH 02"), "{width}x{height}:\n{shown}");
+            assert!(shown.contains("Bedroom is"), "{width}x{height}:\n{shown}");
+            assert!(shown.contains("SPACE"), "{width}x{height}:\n{shown}");
+        }
+        let narrow = sized(&app(), &state, 50, 24);
+        assert!(narrow.contains("On channel 02 (2)"), "{narrow}");
+        assert!(!narrow.contains("Other channels"), "{narrow}");
+        let header = sized(&app(), &state, 40, 6);
+        assert!(header.starts_with(" TAKKIE  studio-pc"), "{header}");
+        assert!(!header.contains("192.168"), "{header}");
+        assert!(
+            header
+                .lines()
+                .next()
+                .is_some_and(|row| row.ends_with("TX ■  RX ■"))
+        );
+    }
+
+    #[test]
+    fn rows_go_to_the_status_and_talk_bar_first_and_the_log_last() {
+        let tiny = Plan::new(2, 4);
+        assert_eq!(
+            tiny,
+            Plan {
+                status: 1,
+                talk: 1,
+                ..Plan::default()
+            }
+        );
+        let full = Plan::new(24, 4);
+        assert_eq!(
+            full,
+            Plan {
+                header: 1,
+                channels: 3,
+                status: 1,
+                people: 4,
+                mic: 1,
+                log: 9,
+                talk: 3,
+                keys: 1,
+                mode: 1,
+            }
+        );
+        let tall = Plan::new(60, 4);
+        assert_eq!(tall.people, 4);
+        assert_eq!(tall.log, 45);
     }
 
     #[test]
@@ -1576,51 +2207,25 @@ mod tests {
     }
 
     #[test]
-    fn last_heard_reads_naturally() {
-        assert_eq!(ago(Duration::from_millis(400)), "now");
-        assert_eq!(ago(Duration::from_secs(7)), "7 s ago");
-        assert_eq!(ago(Duration::from_secs(59)), "59 s ago");
-        assert_eq!(ago(Duration::from_secs(150)), "2 min ago");
-    }
-
-    #[test]
     fn our_channel_comes_first_then_names() {
-        let mine = ChannelId::try_from(2).unwrap();
         let peers = [
             peer(1, "zed", 2, false),
             peer(2, "Amy", 5, false),
             peer(4, "", 2, false),
             peer(3, "bob", 2, false),
         ];
-        let names: Vec<&str> = ordered(&peers, mine)
+        let names: Vec<&str> = ordered(&peers, channel(2))
             .iter()
             .map(|peer| peer.name.as_str())
             .collect();
         assert_eq!(names, ["bob", "zed", "", "Amy"]);
     }
 
-    #[test]
-    fn a_peer_line_shows_talking_name_channel_and_last_heard() {
-        let mine = ChannelId::try_from(2).unwrap();
-        let now = Instant::now();
-        let mut talking = peer(1, "Kitchen", 2, true);
-        talking.last_seen = now - Duration::from_secs(3);
-        let line = peer_line(&talking, mine, now).to_string();
-        assert!(line.starts_with("● Kitchen"), "{line}");
-        assert!(line.contains("ch 2"), "{line}");
-        assert!(line.ends_with("3 s ago"), "{line}");
-        let quiet = peer_line(&peer(9, "", 5, false), mine, now).to_string();
-        assert!(
-            quiet.starts_with(&format!("○ {}", PeerId::new(9))),
-            "{quiet}"
-        );
-    }
-
     fn snapshot(peers: Vec<PeerInfo>) -> EngineSnapshot {
         EngineSnapshot {
             id: PeerId::new(1),
             name: "studio-pc".into(),
-            channel: ChannelId::try_from(2).unwrap(),
+            channel: channel(2),
             private: false,
             transmitting: false,
             muted: false,
@@ -1683,44 +2288,24 @@ mod tests {
     #[test]
     fn t_swaps_between_hold_and_toggle() {
         use KeyReleases::{Missing, Native};
+        let guess = PttMode::HoldWithTimeout {
+            timeout: RELEASE_GUESS,
+        };
         assert_eq!(other_mode(PttMode::Hold, Native), PttMode::Toggle);
         assert_eq!(other_mode(PttMode::Toggle, Native), PttMode::Hold);
-        assert_eq!(
-            other_mode(PttMode::Toggle, Missing),
-            PttMode::HoldWithTimeout {
-                timeout: RELEASE_GUESS
-            }
-        );
-        assert_eq!(
-            other_mode(
-                PttMode::HoldWithTimeout {
-                    timeout: RELEASE_GUESS
-                },
-                Missing
-            ),
-            PttMode::Toggle
-        );
+        assert_eq!(other_mode(PttMode::Toggle, Missing), guess);
+        assert_eq!(other_mode(guess, Missing), PttMode::Toggle);
     }
 
     #[test]
     fn the_log_keeps_the_newest_lines_with_a_time() {
         let mut log = EventLog::default();
         for i in 0..150 {
-            log.push(format!("event {i}"));
+            log.push(Tone::Plain, format!("event {i}"));
         }
-        let lines: Vec<&String> = log.lines().collect();
-        assert_eq!(lines.len(), MAX_EVENTS);
-        assert!(lines[0].ends_with("] event 50"));
-        assert!(lines[0].starts_with('['));
-    }
-
-    #[test]
-    fn a_logged_line_starts_with_the_time_of_day() {
-        let mut log = EventLog::default();
-        log.push("hello");
-        let line = log.lines().next().unwrap();
-        let (time, text) = line.strip_prefix('[').unwrap().split_once("] ").unwrap();
-        assert_eq!(text, "hello");
+        assert_eq!(log.lines.len(), MAX_EVENTS);
+        assert_eq!(log.lines[0].text, "event 50");
+        let time = &log.lines[0].time;
         assert_eq!(time.len(), 8, "{time}");
         assert!(
             time.char_indices().all(|(i, c)| if i == 2 || i == 5 {
@@ -1738,15 +2323,19 @@ mod tests {
         let id = kitchen().id;
         assert_eq!(
             describe(&EngineEvent::PeerJoined(kitchen()), &known),
-            "✅ Kitchen joined (ch 2)"
+            (Tone::Plain, "found Kitchen on channel 02".into())
         );
         assert_eq!(
             describe(&EngineEvent::TalkStarted(id), &known),
-            "🗣️ Kitchen is talking"
+            (Tone::Heard, "Kitchen started talking".into())
         );
         assert_eq!(
             describe(&EngineEvent::PeerLeft(id), &known),
-            "👋 Kitchen left"
+            (Tone::Plain, "Kitchen left".into())
+        );
+        assert_eq!(
+            describe(&EngineEvent::DeviceLost(Device::Output), &known),
+            (Tone::Caution, "speaker lost, retrying".into())
         );
     }
 
@@ -1754,8 +2343,8 @@ mod tests {
     fn unknown_peers_show_their_id() {
         let id = PeerId::new(0xab);
         assert_eq!(
-            describe(&EngineEvent::PeerLeft(id), &snapshot(Vec::new())),
-            format!("👋 {id} left")
+            describe(&EngineEvent::PeerLeft(id), &snapshot(Vec::new())).1,
+            format!("{id} left")
         );
     }
 }
